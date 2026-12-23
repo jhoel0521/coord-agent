@@ -10,9 +10,9 @@ Compilar, correr `pnpm build` o abrir el navegador se hace por turnos, para no r
 
 Archivos de 1.1: `api/{database,routes,bootstrap,config}/`, `api/app/{Models,Providers}/`, `api/app/Http/Middleware/`, `api/.env.example`, `api/composer.*` y las firmas de `api/app/Coord/`. De 1.2: `web/{package.json,pnpm-lock.yaml,tsconfig.json}` y lo que nombra la tarea. De 1.3: `cli/Cargo.*`, las firmas de `cli/src/` y `skill/coord-agent/SKILL.md` provisional.
 
-- [ ] 1.1 API (agente 1): llevar el borrador a credenciales, solicitudes de login, puestos y sesiones, y declarar rutas, accesos y puntos de unión, con todas las columnas del contrato (también `machine_id`, `sub` y `example`), un contador de lecturas bajas por reserva, sin `unique` en el nombre de la PC, con PHP ^8.4, los valores de la decisión 6 en `config/` y sin el usuario de ejemplo del sembrador; verificar que `php artisan migrate:fresh` termina sin error y que `php artisan route:list` muestra cada ruta del contrato
-- [ ] 1.2 Web (agente 3): `web/src/lib/{types,api}.ts`, colores y tipografías, `typescript` ^6 y `App` con el lugar de cada pantalla; verificar que `pnpm build` termina sin error
-- [ ] 1.3 Programa (agente 5): comandos, módulos y firmas de `cli/src/`, y una skill provisional que `coord` incluye al compilar; verificar que `cargo check` termina sin error
+- [x] 1.1 API (agente 1): llevar el borrador a credenciales, solicitudes de login, puestos y sesiones, y declarar rutas, accesos y puntos de unión, con todas las columnas del contrato (también `machine_id`, `sub` y `example`), un contador de lecturas bajas por reserva, sin `unique` en el nombre de la PC, con PHP ^8.4, los valores de la decisión 6 en `config/` y sin el usuario de ejemplo del sembrador; verificar que `php artisan migrate:fresh` termina sin error y que `php artisan route:list` muestra cada ruta del contrato
+- [x] 1.2 Web (agente 3): `web/src/lib/{types,api}.ts`, colores y tipografías, `typescript` ^6 y `App` con el lugar de cada pantalla; verificar que `pnpm build` termina sin error
+- [x] 1.3 Programa (agente 5): comandos, módulos y firmas de `cli/src/`, y una skill provisional que `coord` incluye al compilar; verificar que `cargo check` termina sin error
 - [ ] 1.4 Servidor (coordinador): apenas estén el commit base y la 8.1, publicar la rama `release` y desplegar el esqueleto en Coolify, sin frenar a los demás grupos; verificar que responde por HTTPS y que la API escribe en el volumen
 
 ## 2. API: identidad, tablero y decisiones (agente 1)
@@ -72,7 +72,7 @@ Archivos: `cli/src/{run,machine,job,lock}.rs`, `cli/tests/run.rs`.
 
 Archivos: `api/Dockerfile`, `api/docker/`, `web/Dockerfile`, `web/Caddyfile`, `web/public/install.{ps1,sh}`, `docker-compose*.yml`, `.github/workflows/`, `skill/coord-agent/SKILL.md`, `README.md`, `README.es.md`.
 
-- [ ] 8.1 Imágenes y compose para Coolify con límites de memoria, volumen, registros rotados y sin puertos publicados; verificar que `docker compose config` es válido, que pasa las variables de la decisión 11 y que ningún archivo trae una contraseña (el servidor se prueba en 1.4)
+- [x] 8.1 Imágenes y compose para Coolify con límites de memoria, volumen, registros rotados y sin puertos publicados; verificar que `docker compose config` es válido, que pasa las variables de la decisión 11 y que ningún archivo trae una contraseña (el servidor se prueba en 1.4)
 - [ ] 8.2 Pruebas y binarios de Windows y Linux en GitHub Actions; verificar que el archivo es válido y que el instalador baja por HTTPS una versión fija, comprueba la suma y no deja el binario si no coincide
 - [ ] 8.3 Skill con la conexión en segundo plano, el ciclo de cada reporte, el reloj de la decisión 10, la regla de los subagentes, `coord run` en segundo plano y la prohibición de abrir el tablero, aprobar códigos o usar la sesión de otro puesto; verificar que cada comando que nombra existe en `coord --help`
 - [ ] 8.4 README en inglés y en español con instalación, uso y límites conocidos; verificar que los dos tienen las mismas secciones
