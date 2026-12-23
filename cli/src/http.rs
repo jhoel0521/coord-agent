@@ -168,7 +168,7 @@ pub(crate) fn send(
     };
     let mut response = response.map_err(|_| Failure::Offline)?;
     let status = response.status().as_u16();
-    let body: Value = response
+    let mut body: Value = response
         .body_mut()
         .read_to_string()
         .ok()
@@ -181,7 +181,54 @@ pub(crate) fn send(
         400..=499 => body["message"].is_string(),
         _ => false,
     };
-    if from_api { Ok((status, body)) } else { Err(Failure::Offline) }
+    if !from_api {
+        return Err(Failure::Offline);
+    }
+    clean(&mut body);
+    Ok((status, body))
+}
+
+/// Casi todo lo que llega lo escribió algún agente: nada puede mover el cursor, invertir
+/// el texto ni abrir una línea que parezca de `coord`. Solo la pregunta y la respuesta
+/// de `answers[]` conservan sus saltos.
+fn clean(body: &mut Value) {
+    fn walk(value: &mut Value, multiline: bool) {
+        match value {
+            Value::String(text) => *text = clean_text(text, multiline),
+            Value::Array(list) => list.iter_mut().for_each(|v| walk(v, false)),
+            Value::Object(map) => map.values_mut().for_each(|v| walk(v, false)),
+            _ => {}
+        }
+    }
+    if let Some(Value::Array(answers)) = body.get_mut("answers").map(Value::take) {
+        walk(body, false);
+        let mut answers = Value::Array(answers);
+        for answer in answers.as_array_mut().into_iter().flatten() {
+            match answer {
+                Value::Object(map) => map.iter_mut().for_each(|(key, v)| {
+                    walk(v, key == "question" || key == "answer")
+                }),
+                other => walk(other, false),
+            }
+        }
+        body["answers"] = answers;
+    } else {
+        walk(body, false);
+    }
+}
+
+fn clean_text(text: &str, multiline: bool) -> String {
+    text.chars()
+        .filter_map(|c| match c {
+            '\n' | '\t' if multiline => Some(c),
+            // En CRLF basta el salto; suelto, `\r` reescribiría la línea.
+            '\r' if multiline => None,
+            '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => Some(' '),
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => None,
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -265,6 +312,24 @@ pub(crate) mod tests {
             Err(Failure::Rejected { status: 409, message: "Ocupado".into() })
         );
         assert_eq!(accepted((200, json!({}))), Ok(json!({})));
+    }
+
+    #[test]
+    fn only_the_persons_answers_keep_line_breaks() {
+        let dirty = "a\r\n\tb\u{1b}\u{9b}\u{2028}c\u{202e}d\u{2066}e";
+        let sent = json!({
+            "message": dirty,
+            "stations": [{"doing": [dirty]}],
+            "answers": [{"question": dirty, "answer": dirty, "key": dirty}],
+        });
+        let (_, body) = answer("200 OK", &sent.to_string()).unwrap();
+        let line = "a  \tb cde".replace('\t', " ");
+        assert_eq!(body["message"], line);
+        assert_eq!(body["stations"][0]["doing"][0], line);
+        assert_eq!(body["answers"][0]["key"], line);
+        for field in ["question", "answer"] {
+            assert_eq!(body["answers"][0][field], "a\n\tb cde");
+        }
     }
 
     #[test]
