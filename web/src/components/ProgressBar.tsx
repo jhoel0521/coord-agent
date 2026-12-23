@@ -19,7 +19,10 @@ export function ProgressBar({ done, total, label }: ProgressBarProps) {
       >
         <div className="h-full rounded-sm bg-ink" style={{ width: `${value}%` }} />
       </div>
-      <span className="text-xs whitespace-nowrap text-muted tabular-nums">{done} de {total}</span>
+      {/* Ancho fijo: las barras de varios agentes quedan alineadas y se comparan. */}
+      <span className="w-32 text-right text-xs whitespace-nowrap text-muted tabular-nums">
+        {done} de {total} · <span className="text-sm font-semibold text-ink">{value} %</span>
+      </span>
     </div>
   );
 }

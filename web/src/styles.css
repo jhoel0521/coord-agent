@@ -3,18 +3,65 @@
 @import '@fontsource-variable/geist-mono';
 @import './tokens.css';
 
+/* La escala de DESIGN.md: 12, 14, 16, 20 y 24 px, y 13 para datos. */
+@theme {
+  --text-xs--line-height: 1.4;
+  --text-sm--line-height: 1.5;
+  --text-base--line-height: 1.4;
+  --text-xl--line-height: 1.3;
+  --text-2xl--line-height: 1.3;
+  --text-data: 13px;
+  --text-data--line-height: 1.4;
+}
+
 @layer base {
+  html {
+    background-color: var(--color-bg);
+    scrollbar-color: var(--color-line) transparent;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
   body {
     background-color: var(--color-bg);
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-size: 14px;
     line-height: 1.5;
+    /* Horas, GB y contadores no saltan al actualizarse. */
+    font-variant-numeric: tabular-nums;
+    caret-color: var(--color-ink);
+    accent-color: var(--color-ink);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--color-ink) 22%, transparent);
   }
 
   :focus-visible {
     outline: 2px solid var(--color-ink);
     outline-offset: 2px;
+  }
+
+  /* El navegador pinta de su color los campos que rellena solo: se tapa con el del campo. */
+  input:-webkit-autofill,
+  textarea:-webkit-autofill {
+    -webkit-text-fill-color: var(--color-ink);
+    caret-color: var(--color-ink);
+    box-shadow: inset 0 0 0 100px var(--color-surface);
   }
 
   button:not(:disabled),

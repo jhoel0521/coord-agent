@@ -1,50 +1,56 @@
 import { clsx } from 'clsx';
 import { type ComponentProps, type ReactNode, useId } from 'react';
+import { control, Field, type FieldProps, helpId } from './Field';
 
-type Extra = { label: string; hint?: string; error?: string };
-export type TextFieldProps = Extra & ComponentProps<'input'>;
+type Extra = FieldProps & {
+  /** Marca el campo con error sin mensaje propio (el mensaje está en otra parte). */
+  invalid?: boolean;
+};
+export type TextFieldProps = Extra & ComponentProps<'input'> & {
+  /** Control dentro del campo, a la derecha. */
+  trailing?: ReactNode;
+};
 export type TextAreaProps = Extra & ComponentProps<'textarea'>;
 
-// 16 px en el celular para que el navegador no acerque la pantalla.
-const control = 'w-full rounded-md border border-line bg-surface px-3 py-2 text-base text-ink md:text-sm';
-
-function Field({ id, label, hint, error, children }: Extra & { id: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-xs font-medium text-muted">{label}</label>
-      {children}
-      {(error || hint) && (
-        <p id={`${id}-help`} className={clsx('text-xs', error ? 'text-danger' : 'text-muted')}>{error || hint}</p>
-      )}
-    </div>
-  );
-}
-
-function controlProps(id: string, { hint, error }: Extra, className?: string) {
+function aria(id: string, extra: Extra, describedBy?: string) {
   return {
-    id,
-    'aria-invalid': error ? true : undefined,
-    'aria-describedby': error || hint ? `${id}-help` : undefined,
-    className: clsx(control, className),
+    'aria-invalid': extra.error || extra.invalid ? true : undefined,
+    'aria-describedby': clsx(helpId(id, extra), describedBy) || undefined,
   };
 }
 
-export function TextField({ label, hint, error, className, id, ...props }: TextFieldProps) {
+export function TextField({ label, hint, error, invalid, trailing, className, id, 'aria-describedby': describedBy, ...props }: TextFieldProps) {
   const auto = useId();
   const fieldId = id ?? auto;
+  const input = (
+    <input
+      {...props}
+      id={fieldId}
+      {...aria(fieldId, { label, hint, error, invalid }, describedBy)}
+      className={clsx(control, 'h-11 read-only:bg-raised md:h-9', !!trailing && 'pr-12 md:pr-10', className)}
+    />
+  );
   return (
     <Field id={fieldId} label={label} hint={hint} error={error}>
-      <input {...props} {...controlProps(fieldId, { label, hint, error }, clsx('min-h-11 md:min-h-9', className))} />
+      {trailing
+        ? <div className="relative">{input}<span className="absolute inset-y-0 right-0 flex">{trailing}</span></div>
+        : input}
     </Field>
   );
 }
 
-export function TextArea({ label, hint, error, className, id, rows = 3, ...props }: TextAreaProps) {
+export function TextArea({ label, hint, error, invalid, className, id, rows = 3, 'aria-describedby': describedBy, ...props }: TextAreaProps) {
   const auto = useId();
   const fieldId = id ?? auto;
   return (
     <Field id={fieldId} label={label} hint={hint} error={error}>
-      <textarea rows={rows} {...props} {...controlProps(fieldId, { label, hint, error }, className)} />
+      <textarea
+        rows={rows}
+        {...props}
+        id={fieldId}
+        {...aria(fieldId, { label, hint, error, invalid }, describedBy)}
+        className={clsx(control, 'py-2 read-only:bg-raised', className)}
+      />
     </Field>
   );
 }

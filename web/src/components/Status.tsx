@@ -4,18 +4,19 @@ import {
 } from 'lucide-react';
 import type { Lease, StationStatus as Status } from '../lib/types';
 
-export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'muted';
+export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'muted' | 'accent';
 
 const tones: Record<Tone, string> = {
-  ok: 'text-ok', warn: 'text-warn', danger: 'text-danger', info: 'text-info', muted: 'text-muted',
+  ok: 'bg-ok/12 text-ok', warn: 'bg-warn/12 text-warn', danger: 'bg-danger/12 text-danger',
+  info: 'bg-info/12 text-info', muted: 'bg-muted/12 text-muted', accent: 'bg-accent/12 text-accent',
 };
 
 export type StatusTagProps = { tone: Tone; icon: LucideIcon; label: string };
 
 export function StatusTag({ tone, icon: Icon, label }: StatusTagProps) {
   return (
-    <span className={clsx('inline-flex items-center gap-1 rounded-sm border border-current px-1.5 py-0.5 text-xs font-medium whitespace-nowrap', tones[tone])}>
-      <Icon aria-hidden className="size-3.5" />
+    <span className={clsx('inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium whitespace-nowrap', tones[tone])}>
+      <Icon aria-hidden className="size-4" />
       {label}
     </span>
   );

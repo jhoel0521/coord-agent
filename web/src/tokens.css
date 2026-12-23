@@ -8,6 +8,7 @@
   --color-surface: light-dark(#ffffff, #101624);
   --color-raised: light-dark(#eaeff7, #1a2233);
   --color-line: light-dark(#7a8699, #6b7890);
+  --color-hairline: light-dark(#d5dde8, #263043);
   --color-ink: light-dark(#0b0f19, #eef2f9);
   --color-muted: light-dark(#4f5b6e, #a3afc2);
   --color-accent: light-dark(#0b6b85, #00d2ff);
