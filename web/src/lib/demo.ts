@@ -1,0 +1,132 @@
+// Datos de ejemplo para revisar la pantalla sin servidor: ?demo en desarrollo.
+import { ApiError } from './api';
+import type { Board, Card, Decision, Lease, LoginRequest, Station } from './types';
+
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const nextSlot = () => new Date(Math.ceil((Date.now() + 1000) / 1_800_000) * 1_800_000).toISOString();
+
+const station = (s: Partial<Station> & Pick<Station, 'id' | 'host_id' | 'project' | 'section' | 'goal'>): Station => ({
+  root: s.project, tool: 'claude-code', provider: 'anthropic', model: 'claude-sonnet', profile: null,
+  branch: 'main', status: 'working', note: null, done: 0, total: 0, reported_at: ago(5), late: false, ...s,
+});
+
+const card = (c: Partial<Card> & Pick<Card, 'id' | 'station_id' | 'col' | 'title'>): Card => ({
+  important: false, summary: null, section: null, eta: null, ref: null, read_at: null, updated_at: ago(5), ...c,
+});
+
+const decision = (d: Partial<Decision> & Pick<Decision, 'id' | 'station_id' | 'question' | 'options'>): Decision => ({
+  context: null, example: null, urgent: false, answer: null, answered_at: null, result: null, applied_at: null,
+  created_at: ago(20), ...d,
+});
+
+const lease = (l: Partial<Lease> & Pick<Lease, 'id' | 'host_id' | 'station_id' | 'label' | 'status'>): Lease => ({
+  sub: null, ram_mb: 4096, cpu: 4, heavy: true, reason: null, position: null, used_mb: null, peak_mb: null,
+  exit_code: null, queued_at: ago(8), started_at: null, ended_at: null, ...l,
+});
+
+const board: Board = {
+  now: ago(0),
+  tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  updated_at: ago(5),
+  push_key: 'demo',
+  clock: { quiet: false, mode: 'auto', quiet_from: '22:00', quiet_to: '08:00', next: nextSlot() },
+  stations: [
+    station({ id: 1, host_id: 1, project: 'demo-app', section: 'backend', goal: 'Resolver todas las issues',
+      done: 12, total: 30, note: 'Corriendo las pruebas de pagos' }),
+    station({ id: 2, host_id: 2, project: 'demo-app', section: 'frontend', goal: 'Llegar al MVP', tool: 'codex',
+      provider: 'openai', model: null, branch: 'pantalla-inicio', done: 3, total: 8, reported_at: ago(52), late: true }),
+    station({ id: 3, host_id: 1, project: 'demo-tienda', section: 'catalogo', goal: 'Ordenar la documentación',
+      status: 'blocked', note: 'Falta que usted elija el formato' }),
+    station({ id: 4, host_id: 3, project: 'demo-tienda', section: 'pruebas', goal: 'Cubrir los pagos con pruebas',
+      status: 'done', done: 10, total: 10, reported_at: ago(190) }),
+  ],
+  cards: [
+    card({ id: 1, station_id: 1, col: 'doing', title: 'Corregir el cálculo de impuestos',
+      summary: 'El total salía con un centavo de más.', eta: '30 min', ref: 'https://tablero.example/issues/14' }),
+    card({ id: 2, station_id: 1, col: 'todo', title: 'Exportar las facturas', section: 'reportes' }),
+    card({ id: 3, station_id: 1, col: 'done', important: true, title: 'La base de prueba quedó vacía',
+      summary: 'Se volvió a cargar. No se perdió nada de producción.' }),
+    card({ id: 4, station_id: 2, col: 'doing', title: 'Pantalla de inicio' }),
+    card({ id: 5, station_id: 2, col: 'todo', title: 'Modo oscuro', read_at: ago(30) }),
+    card({ id: 6, station_id: 3, col: 'todo', title: 'Guía de instalación' }),
+    card({ id: 7, station_id: 4, col: 'done', title: 'Pruebas de reembolso', ref: 'PR 22' }),
+  ],
+  decisions: [
+    decision({ id: 1, station_id: 3, urgent: true, question: '¿En qué formato dejo la documentación?',
+      context: 'No puedo seguir hasta saberlo.', example: 'guia/instalacion.md',
+      options: [
+        { label: 'Markdown en el repositorio', detail: 'Se lee en cualquier editor.', recommended: true },
+        { label: 'Un sitio aparte', recommended: false },
+      ] }),
+    decision({ id: 2, station_id: 1, question: '¿Exporto las facturas en CSV o en PDF?',
+      options: [{ label: 'CSV', recommended: true }, { label: 'PDF', recommended: false }] }),
+    decision({ id: 3, station_id: 2, question: '¿Uso el menú abajo en el celular?', answer: 'Sí, abajo',
+      answered_at: ago(10), options: [{ label: 'Sí, abajo', recommended: true }, { label: 'Arriba', recommended: false }] }),
+  ],
+  hosts: [
+    { id: 1, name: 'PC-1', os: 'windows', ram_total_mb: 32768, ram_free_mb: 14200, cpu_threads: 16, cpu_pct: 42,
+      temp_c: 61, margin_mb: 3072, max_temp: 85, seen_at: ago(0),
+      credentials: [{ id: 1, tool: 'claude-code', last_used_at: ago(1) }] },
+    { id: 2, name: 'PC-2', os: 'linux', ram_total_mb: 16384, ram_free_mb: 9100, cpu_threads: 8, cpu_pct: 12,
+      temp_c: null, margin_mb: 3072, max_temp: 85, seen_at: ago(20),
+      credentials: [{ id: 2, tool: 'codex', last_used_at: ago(52) }] },
+    { id: 3, name: 'PC-3', os: 'windows', ram_total_mb: 8192, ram_free_mb: 3000, cpu_threads: 4, cpu_pct: 5,
+      temp_c: null, margin_mb: 3072, max_temp: 85, seen_at: ago(190),
+      credentials: [{ id: 3, tool: 'claude-code', last_used_at: ago(190) }] },
+  ],
+  leases: [
+    lease({ id: 1, host_id: 1, station_id: 1, label: 'php artisan test', status: 'running', used_mb: 2650,
+      peak_mb: 3100, started_at: ago(7) }),
+    lease({ id: 2, host_id: 1, station_id: 3, sub: 'e2e-login', label: 'pnpm test:e2e', status: 'queued',
+      position: 1, reason: 'Hay otra prueba pesada en marcha: php artisan test' }),
+  ],
+};
+
+let loggedIn = true;
+
+// Códigos para probar /activar: VENC-0000 venció y NOMB-0000 repite un nombre de PC.
+function loginRequest(code: string): LoginRequest {
+  if (code === 'VENC-0000') throw new ApiError('El código venció. Empiece de nuevo en la terminal.', 410);
+  return { host_name: 'PC-1', os: 'windows', tool: 'claude-code', profile: null, created_at: ago(1),
+    pc: code === 'NOMB-0000' ? 'name_taken' : 'new' };
+}
+
+/** Imita la API en memoria: se pierde al recargar. */
+export async function demoRequest(method: string, path: string, body?: unknown): Promise<unknown> {
+  const input = (body ?? {}) as Record<string, any>;
+  const [, resource, id, action] = path.split('/');
+  const route = `${method} ${resource}`;
+  const num = Number(id);
+
+  if (route === 'GET session') return { logged_in: loggedIn };
+  if (route === 'POST login') loggedIn = true;
+  if (route === 'POST logout') loggedIn = false;
+  if (route === 'GET board') return structuredClone({ ...board, now: ago(0) });
+  if (route === 'GET logins') return loginRequest(decodeURIComponent(id ?? ''));
+
+  if (route === 'POST cards') {
+    for (const c of board.cards) if (input.ids.includes(c.id)) c.read_at = input.read ? ago(0) : null;
+  }
+  if (route === 'POST decisions' && action === 'answer') {
+    const d = board.decisions.find((x) => x.id === num);
+    if (!d) throw new ApiError('La pregunta cambió. Léala de nuevo.', 409);
+    d.answer = input.answer;
+    d.answered_at = ago(0);
+  }
+  if (route === 'DELETE decisions') board.decisions = board.decisions.filter((d) => d.id !== num);
+  if (route === 'PUT settings') {
+    Object.assign(board.clock, input, { quiet: input.mode === 'away' });
+  }
+  if (route === 'PATCH hosts') Object.assign(board.hosts.find((h) => h.id === num) ?? {}, input);
+  if (route === 'DELETE credentials') {
+    for (const h of board.hosts) h.credentials = h.credentials.filter((c) => c.id !== num);
+  }
+  if (route === 'DELETE stations') {
+    board.stations = board.stations.filter((s) => s.id !== num);
+    board.cards = board.cards.filter((c) => c.station_id !== num);
+    board.decisions = board.decisions.filter((d) => d.station_id !== num);
+    board.leases = board.leases.filter((l) => l.station_id !== num);
+  }
+  if (route === 'DELETE leases') board.leases = board.leases.filter((l) => l.id !== num);
+  return undefined;
+}
