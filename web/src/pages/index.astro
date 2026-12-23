@@ -1,0 +1,13 @@
+---
+import App from '../app/App';
+import Head from './_Head.astro';
+---
+
+<!doctype html>
+<html lang="es">
+  <Head title="Coord" />
+  <body>
+    <App client:only="react" />
+    <noscript>Active JavaScript para usar el tablero.</noscript>
+  </body>
+</html>

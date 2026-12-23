@@ -1,0 +1,13 @@
+---
+import { ActivatePage } from '../app/App';
+import Head from './_Head.astro';
+---
+
+<!doctype html>
+<html lang="es">
+  <Head title="Conectar una PC · Coord" />
+  <body>
+    <ActivatePage client:only="react" />
+    <noscript>Active JavaScript para aprobar la conexión.</noscript>
+  </body>
+</html>
