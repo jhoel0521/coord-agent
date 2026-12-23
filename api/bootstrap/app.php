@@ -8,6 +8,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Illuminate\Http\Middleware\HandleCors;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -20,6 +21,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Nunca '*': un X-Forwarded-For inventado evitaría el límite de intentos.
         $middleware->trustProxies(at: ['PRIVATE_SUBNETS']);
+        // El navegador ve un solo origen: ninguna otra página debe poder leer la API.
+        $middleware->remove(HandleCors::class);
         $middleware->alias(['agent' => AuthenticateAgent::class, 'person' => AuthenticatePerson::class]);
         $middleware->api(append: SweepLeases::class);
         $middleware->web(append: SweepLeases::class);
