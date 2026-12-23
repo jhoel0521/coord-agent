@@ -6,9 +6,11 @@ use App\Coord\Notifier;
 use App\Coord\Stations;
 use App\Http\Controllers\Controller;
 use App\Models\Card;
+use App\Models\Host;
 use App\Models\Lease;
 use App\Models\Station;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class StationController extends Controller
@@ -145,9 +147,25 @@ class StationController extends Controller
             'leases' => Lease::where('host_id', $host->id)->whereIn('status', ['queued', 'running'])->orderBy('id')
                 ->get(['id', 'station_id', 'sub', 'label', 'ram_mb', 'cpu', 'heavy', 'status', 'reason', 'position',
                     'used_mb', 'queued_at', 'started_at']),
-            'stations' => $host->stations()->orderBy('project')->orderBy('section')
-                ->get(['project', 'root', 'section', 'goal', 'tool', 'seen_at']),
+            'stations' => $this->neighbours($host),
         ]);
+    }
+
+    /** Los puestos de la PC y los de sus mismos proyectos en otras, para que nadie tome la tarea de otro. */
+    private function neighbours(Host $host): Collection
+    {
+        return Station::where('host_id', $host->id)
+            ->orWhere(fn ($q) => $q->whereIn('project', $host->stations()->select('project'))->where('status', '!=', 'done'))
+            ->with(['host', 'cards' => fn ($q) => $q->where('col', 'doing')->where('dropped', false)->orderBy('position')])
+            ->orderBy('project')->orderBy('section')->orderBy('id')->get()
+            ->map(fn (Station $s) => [
+                'project' => $s->project,
+                'host' => $s->host->name,
+                'here' => $s->host_id === $host->id,
+                ...$s->only('root', 'section', 'goal'),
+                'doing' => $s->cards->pluck('title'),
+                ...$s->only('tool', 'seen_at'),
+            ]);
     }
 
     /** Las tarjetas del reporte reemplazan a las anteriores. Devuelve las importantes nuevas. */

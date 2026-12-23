@@ -7,6 +7,7 @@ use App\Models\Host;
 use App\Models\Station;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class StationTest extends TestCase
@@ -105,28 +106,81 @@ class StationTest extends TestCase
         $this->assertSame(['codex', 1], [Station::first()->tool, Station::count()]);
     }
 
-    public function test_status_muestra_los_puestos_de_la_pc_sin_una_consulta_por_cada_uno(): void
+    private function report(string $token, array $who, array $cards, string $status = 'working'): void
+    {
+        $this->postJson('/api/v1/report', [
+            'who' => ['root' => '/demo-app', 'section' => 'api', 'session' => 's1', ...$who], 'status' => $status,
+            'done' => 0, 'total' => 0, 'cards' => $cards, 'host' => self::HOST,
+            'decisions' => [['key' => 'd', 'question' => '¿Secreta?', 'options' => []]],
+        ], ['Authorization' => "Bearer $token"])->assertOk();
+    }
+
+    private function stations(string $token): TestResponse
+    {
+        return $this->getJson('/api/v1/status', ['Authorization' => "Bearer $token"])->assertOk();
+    }
+
+    public function test_status_muestra_la_tarea_que_ya_tiene_otro_puesto_del_proyecto_en_otra_pc(): void
+    {
+        $mine = $this->token();
+        $this->start($mine);
+        $other = $this->token('m-2');
+        $this->start($other, [], ['section' => 'web', 'session' => 'x']);
+        $this->report($other, ['section' => 'web', 'session' => 'x'], [
+            ['key' => 'a', 'col' => 'doing', 'title' => 'Corregir el inicio de sesión', 'important' => true],
+            ['key' => 'b', 'col' => 'todo', 'title' => 'Otra cosa'],
+        ]);
+
+        $response = $this->stations($mine)->assertJsonCount(2, 'stations')
+            ->assertJsonPath('stations.0.here', true)->assertJsonPath('stations.0.doing', [])
+            ->assertJsonPath('stations.1.here', false)->assertJsonPath('stations.1.host', 'm-2')
+            ->assertJsonPath('stations.1.section', 'web')
+            ->assertJsonPath('stations.1.doing', ['Corregir el inicio de sesión']);
+        $this->assertStringNotContainsString('Secreta', $response->getContent());
+
+        // Una tarjeta que ya no se reporta deja de estar tomada, aunque siga en el tablero.
+        $this->report($other, ['section' => 'web', 'session' => 'x'], []);
+        $this->stations($mine)->assertJsonPath('stations.1.doing', []);
+    }
+
+    public function test_status_no_muestra_otros_proyectos_ni_puestos_ajenos_terminados(): void
+    {
+        $mine = $this->token();
+        $this->start($mine);
+        $this->report($mine, [], [], 'done');
+        $other = $this->token('m-2');
+        $this->start($other, ['project' => 'otra-app'], ['root' => '/otra-app', 'session' => 'x']);
+        $this->start($other, [], ['section' => 'web', 'session' => 'y']);
+        $this->report($other, ['section' => 'web', 'session' => 'y'], [], 'done');
+
+        // El propio terminado sí aparece.
+        $this->stations($mine)->assertJsonCount(1, 'stations')->assertJsonPath('stations.0.here', true);
+    }
+
+    public function test_status_no_hace_una_consulta_por_puesto(): void
     {
         $token = $this->token();
+        $other = $this->token('m-2');
         $this->start($token);
-        $this->start($this->token('m-2'), [], ['session' => 'x']);
+        $this->start($other, [], ['session' => 'x']);
 
         $count = function () use ($token) {
             DB::flushQueryLog();
             DB::enableQueryLog();
-            $response = $this->getJson('/api/v1/status', ['Authorization' => "Bearer $token"])->assertOk();
+            $this->stations($token);
 
-            return [count(DB::getQueryLog()), $response];
+            return count(DB::getQueryLog());
         };
         $count(); // la primera actualiza last_used_at
-        [$one, $response] = $count();
-        $response->assertJsonCount(1, 'stations')->assertJsonPath('stations.0.goal', 'Llegar al MVP')
-            ->assertJsonPath('host.ram_free_mb', 16000)->assertJsonStructure(['now', 'next_report_at', 'human', 'leases']);
+        $one = $count();
+        $this->stations($token)->assertJsonPath('stations.0.goal', 'Llegar al MVP')->assertJsonPath('host.ram_free_mb', 16000)
+            ->assertJsonStructure(['now', 'next_report_at', 'human', 'leases', 'stations' => [['project', 'host', 'here',
+                'root', 'section', 'goal', 'doing', 'tool', 'seen_at']]]);
 
         foreach (['web', 'cli', 'docs'] as $section) {
             $this->start($token, [], ['section' => $section]);
+            $this->start($other, [], ['section' => $section, 'session' => 'x']);
         }
-        [$many] = $count();
-        $this->assertSame($one, $many);
+        $this->assertSame($one, $count());
     }
 }
