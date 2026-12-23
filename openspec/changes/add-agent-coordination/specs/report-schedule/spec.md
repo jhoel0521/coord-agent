@@ -7,7 +7,7 @@ Fija cuándo reportan los agentes para que la persona sepa a qué hora mirar, y 
 ## ADDED Requirements
 
 ### Requirement: Reports at exact times
-El próximo reporte MUST caer siempre a las :00 o a las :30, en la zona horaria de la persona.
+El próximo reporte MUST caer siempre a las :00 o a las :30, en la zona horaria de la persona. Un reporte mandado hasta 2 minutos antes de un horario MUST contar como el de ese horario.
 
 #### Scenario: Next slot
 - **WHEN** son las 14:05
@@ -19,7 +19,7 @@ El próximo reporte MUST caer siempre a las :00 o a las :30, en la zona horaria 
 
 #### Scenario: Agent wakes up early
 - **WHEN** un agente manda a las 14:29 el reporte de las 14:30
-- **THEN** la respuesta le dice que el próximo es a las 15:00
+- **THEN** la respuesta le dice que el próximo es a las 15:00, y la cabecera del tablero sigue diciendo 14:30 hasta esa hora
 
 ### Requirement: Slower while the person is away
 Durante la ventana no disponible, de 22:00 a 08:00 si la persona no la cambia, los reportes MUST ser solo a las :00.

@@ -17,6 +17,21 @@ Un agente MUST poder dejar una pregunta con contexto, un ejemplo, opciones con l
 - **WHEN** el agente repite la misma pregunta en su siguiente reporte
 - **THEN** la bandeja sigue mostrando una sola y conserva la respuesta si ya la tenía
 
+#### Scenario: Report without the question
+- **WHEN** el siguiente reporte del agente no trae una pregunta que ya hizo
+- **THEN** la pregunta y su respuesta siguen en la bandeja
+
+### Requirement: An answer belongs to the exact question
+Una respuesta MUST valer solo para el texto y las opciones que la persona vio. Si el agente los cambia, el servidor MUST tratarla como una decisión nueva sin respuesta y retirar la anterior.
+
+#### Scenario: Question changes after the answer
+- **WHEN** un agente repite la clave de una pregunta respondida con otro texto u otras opciones
+- **THEN** la nueva queda sin responder y el agente no recibe la respuesta anterior
+
+#### Scenario: Question changes while answering
+- **WHEN** la persona responde una pregunta que el agente cambió un momento antes
+- **THEN** el tablero le dice que la pregunta cambió y no guarda la respuesta
+
 ### Requirement: Only the person answers
 Solo la persona, con su sesión del tablero, MUST poder responder una decisión. El servidor MUST rechazar la respuesta que llegue con una credencial de agente.
 
@@ -47,11 +62,19 @@ Cada puesto MUST recibir sus respuestas pendientes de aplicar en cada reporte y 
 - **THEN** no recibe esa decisión
 
 ### Requirement: Applied decisions are cleaned up
-El agente MUST registrar qué hizo con la respuesta, y la persona MUST poder verlo. Una decisión aplicada MUST salir de la bandeja cuando la persona la marca como leída o a las 24 horas.
+El agente MUST registrar qué hizo con la respuesta, o por qué ya no la necesita, y la persona MUST poder verlo. Una decisión aplicada MUST salir de la bandeja cuando la persona toca «Leído» o a las 24 horas.
 
 #### Scenario: Agent applies an answer
 - **WHEN** el agente registra «Queda así: se usa la opción A»
 - **THEN** la persona ve ese texto junto a su respuesta, y el agente no vuelve a recibir la decisión
+
+#### Scenario: Answer changed meanwhile
+- **WHEN** el agente registra lo que hizo con una respuesta que la persona cambió después de que él la leyó
+- **THEN** el servidor lo rechaza y la decisión sigue pendiente de aplicar con la respuesta nueva
+
+#### Scenario: Question no longer needed
+- **WHEN** el agente cierra una pregunta sin responder porque ya no hace falta
+- **THEN** deja de contar como pendiente y la persona ve el motivo
 
 #### Scenario: Nobody marks it as read
 - **WHEN** pasan 24 horas desde que se aplicó

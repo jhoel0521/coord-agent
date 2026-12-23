@@ -33,4 +33,4 @@ En la ventana no disponible y en el modo viaje SHALL NOT enviarse avisos. Al vol
 
 #### Scenario: Decision at night
 - **WHEN** un agente deja una decisión a las 23:15
-- **THEN** no llega ningún aviso esa noche, y con el primer reporte desde las 08:00 llega uno que dice cuántas decisiones esperan
+- **THEN** no llega ningún aviso esa noche, y con el reporte de las 08:00, o el primero que llegue después, llega uno que dice cuántas decisiones esperan

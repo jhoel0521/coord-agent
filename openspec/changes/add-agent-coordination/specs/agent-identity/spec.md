@@ -26,11 +26,15 @@ Conecta a cada agente con el tablero sin que nadie copie claves, y distingue qui
 - **THEN** el código deja de servir y la terminal pide empezar de nuevo
 
 ### Requirement: Approval shows who is asking
-La pantalla de aprobación MUST mostrar la PC, el sistema, la herramienta y el mismo código que se ve en la terminal, para que la persona los compare antes de aprobar.
+La pantalla de aprobación MUST mostrar la PC, el sistema, la herramienta y el mismo código que se ve en la terminal, para que la persona los compare antes de aprobar. MUST avisar si la PC es nueva o si otra ya usa ese nombre.
 
 #### Scenario: Comparing before approving
 - **WHEN** la persona abre la dirección que mostró la terminal
 - **THEN** ve la PC, el sistema, la herramienta y el código, con las opciones de aprobar y rechazar
+
+#### Scenario: Another PC with a known name
+- **WHEN** pide conectarse una PC distinta con el nombre de una ya registrada
+- **THEN** la pantalla lo advierte y, si la persona aprueba, queda como otra PC, sin acceso a los puestos de la primera
 
 #### Scenario: Visitor without a session
 - **WHEN** alguien abre esa dirección sin haber iniciado sesión en el tablero
@@ -75,7 +79,7 @@ Un puesto MUST admitir una sola sesión viva. Otra sesión MUST ser rechazada mi
 
 #### Scenario: Session restarted in the same process
 - **WHEN** la herramienta reinicia la sesión sin cerrarse y su identificador cambia
-- **THEN** sigue en su puesto y no se bloquea a sí misma
+- **THEN** sigue en su puesto, sus comandos lo reconocen y no se bloquea a sí misma
 
 #### Scenario: Displaced session
 - **WHEN** una sesión que perdió su puesto intenta reportar

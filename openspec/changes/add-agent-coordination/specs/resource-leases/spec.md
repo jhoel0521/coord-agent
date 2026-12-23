@@ -44,7 +44,7 @@ La cola MUST atender por orden de llegada. Una prueba MUST poder adelantarse sol
 - **THEN** la chica espera detrás
 
 ### Requirement: Always released
-La reserva MUST liberarse cuando el comando termina, falla o se interrumpe, y MUST vencer sola a los 90 segundos sin señales. Si `coord` muere, la prueba que lanzó MUST terminar con él.
+La reserva MUST liberarse cuando el comando termina, falla o se interrumpe, y MUST vencer sola a los 90 segundos sin señales. Si `coord` muere, la prueba que lanzó MUST terminar con él; en Linux, salvo que lo maten con SIGKILL.
 
 #### Scenario: Failing test
 - **WHEN** el comando termina con el código 7
@@ -59,7 +59,7 @@ La reserva MUST liberarse cuando el comando termina, falla o se interrumpe, y MU
 - **THEN** el tablero deja de contar esa reserva a los 90 segundos
 
 ### Requirement: Low memory protection
-Con menos de 1 GB de RAM libre, `coord` MUST cortar la prueba que más se pasó de su reserva y avisar a la persona. SHALL NOT terminar ningún programa que no haya lanzado.
+Con menos de 1 GB de RAM libre en dos lecturas seguidas, `coord` MUST cortar la prueba que más se pasó de su reserva y avisar a la persona. SHALL NOT terminar ningún programa que no haya lanzado.
 
 #### Scenario: Test uses more than it reserved
 - **WHEN** una prueba reservó 4 GB, usa 12 GB y la PC queda con menos de 1 GB libre
@@ -70,7 +70,7 @@ Con menos de 1 GB de RAM libre, `coord` MUST cortar la prueba que más se pasó 
 - **THEN** `coord` no termina nada
 
 ### Requirement: Honest temperature
-El tablero MUST mostrar «sin sensor» cuando la PC no ofrece una lectura confiable, y SHALL NOT mostrar un valor supuesto. Con una lectura por encima del límite, ninguna prueba nueva MUST empezar.
+El tablero MUST mostrar «sin sensor» cuando la PC no ofrece una lectura confiable, y SHALL NOT mostrar un valor supuesto. Con una lectura igual o mayor que el límite (85 °C si la persona no lo cambia), ninguna prueba nueva MUST empezar.
 
 #### Scenario: PC without a reliable sensor
 - **WHEN** la única lectura disponible es un valor fijo o imposible para una CPU en uso
@@ -86,6 +86,10 @@ Si el tablero no responde, `coord run` MUST seguir protegiendo la PC: corre una 
 #### Scenario: Server down
 - **WHEN** el servidor no responde y dos agentes de la misma PC corren una prueba
 - **THEN** corre una y la otra espera a que termine
+
+#### Scenario: Session without a station
+- **WHEN** una sesión sin conectar o que no corrió `coord start` corre una prueba
+- **THEN** la prueba corre con esta misma protección y la terminal muestra el comando que falta
 
 ### Requirement: Visible use of each PC
 El tablero MUST mostrar, por PC, la RAM total, libre y reservada, y por cada prueba lo que reservó, lo que usa, quién la corre y, si espera, su lugar y el motivo.
