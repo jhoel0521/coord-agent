@@ -9,13 +9,18 @@ use Illuminate\Http\Request;
 
 class PushController extends Controller
 {
+    // El servidor envía a esta dirección: solo los servicios de avisos de los navegadores, por https.
+    private const ENDPOINT = '~^https://(?:fcm\.googleapis\.com|(?:[a-z0-9-]+\.)+(?:push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com))(?::443)?/[^\s\\\\]*$~iD';
+
     public function store(Request $request)
     {
         $data = $request->validate([
-            'endpoint' => 'required|string|max:700|starts_with:https://',
+            'endpoint' => 'required|string|max:700',
             'keys.p256dh' => 'required|string|max:255',
             'keys.auth' => 'required|string|max:255',
         ]);
+        abort_unless(preg_match(self::ENDPOINT, $data['endpoint']) === 1, 422,
+            'Este navegador usa un servicio de avisos que no se admite. Active los avisos desde Chrome, Edge, Firefox o Safari.');
 
         PushSubscription::updateOrCreate(['endpoint' => $data['endpoint']], $data['keys']);
 

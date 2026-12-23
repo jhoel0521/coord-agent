@@ -95,7 +95,7 @@ class PushTest extends TestCase
 
     private function asPerson(): static
     {
-        return $this->withSession(['person' => AuthenticatePerson::fingerprint()]);
+        return $this->withSession(AuthenticatePerson::open());
     }
 
     public function test_one_decision_names_the_project_and_the_question(): void
@@ -245,7 +245,7 @@ class PushTest extends TestCase
 
     public function test_the_person_enables_tries_and_disables_a_device(): void
     {
-        $endpoint = 'https://tablero.example/push/celular';
+        $endpoint = 'https://fcm.googleapis.com/fcm/send/celular';
         $this->device(); // otro dispositivo: la prueba no le llega
 
         $try = fn () => $this->asPerson()->postJson('/api/ui/push/test', ['endpoint' => $endpoint]);
