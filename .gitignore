@@ -1,0 +1,13 @@
+node_modules/
+web/dist/
+web/.astro/
+cli/target/
+api/vendor/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
