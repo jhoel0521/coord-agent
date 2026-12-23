@@ -158,3 +158,20 @@ Sin sombras en el contenido. La profundidad sale de `bg`, `surface` y `raised`, 
 - **Don't** usar degradados, brillos, esquinas de visor ni redes de puntos.
 - **Don't** girar, estirar, contornear ni recolorear el símbolo.
 - **Don't** agregar lemas al logo.
+
+## Acceptance
+
+Una pantalla se publica solo si cumple todo esto.
+
+1. **Un eje.** Cada pantalla tiene uno solo: todo centrado (entrada, aprobación, vacíos) o todo al mismo borde izquierdo (tablero, decisiones, ajustes). Los bordes de los bloques coinciden, con 1 px de tolerancia. No se mezclan un logo a la izquierda y un botón al centro.
+2. **Solo componentes.** Botones, campos, selectores, pestañas, diálogos y menús salen de `web/src/components/`. Ninguna pantalla usa `<button>`, `<input>`, `<select>` ni `<textarea>` sueltos.
+3. **Todos los estados.** Cada control tiene normal, al pasar, foco, presionado, deshabilitado, cargando y error. Cada pantalla tiene cargando, vacía, con error y con textos largos.
+4. **Una escala.** Espacios de 4, 8, 12, 16, 24, 32 y 48 px. Letra de 12, 14, 16, 20 y 24 px. Nada en el medio.
+5. **Jerarquía.** En tres segundos se sabe qué pantalla es, qué es lo más importante y qué se puede hacer. Una sola acción principal por bloque.
+6. **Contraste.** 4,5:1 en textos y 3:1 en íconos y bordes, en claro y en oscuro.
+7. **360, 768 y 1440 px.** Sin desplazarse de costado y sin texto cortado ni encimado.
+8. **Impeccable.** `detect` sin hallazgos, y `critique` y `audit` sin hallazgos P0 ni P1 abiertos.
+
+### Entrada
+
+Una columna de 360 px, centrada en la página, con todo sobre el mismo eje: símbolo y nombre, una frase, usuario, contraseña y botón, los tres del mismo ancho. La contraseña se puede ver y ocultar. El error dice qué pasó y aparece junto a los campos sin mover el botón de lugar. Entra con la tecla Enter.

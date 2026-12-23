@@ -126,3 +126,18 @@ El tablero MUST poder usarse completo en una pantalla de 360 px de ancho.
 #### Scenario: Answering from the phone
 - **WHEN** la persona abre el tablero a 360 px
 - **THEN** puede leer, filtrar, marcar como leído y responder decisiones sin desplazarse de costado
+
+### Requirement: Interface follows the design rules
+Cada pantalla MUST cumplir los criterios de aceptación de `DESIGN.md` antes de publicarse.
+
+#### Scenario: Signing in
+- **WHEN** la persona abre el tablero sin haber iniciado sesión
+- **THEN** el símbolo, el nombre, los campos y el botón comparten un mismo eje centrado, y los campos y el botón tienen el mismo ancho
+
+#### Scenario: Control in use
+- **WHEN** la persona pasa por encima, enfoca, presiona o envía con un control
+- **THEN** el control muestra ese estado, y si algo falla dice qué pasó junto al campo
+
+#### Scenario: Board on a wide screen
+- **WHEN** la persona abre el tablero a 1440 px
+- **THEN** la cabecera, el bloque destacado y cada proyecto empiezan y terminan en los mismos bordes
