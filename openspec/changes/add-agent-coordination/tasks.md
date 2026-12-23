@@ -19,10 +19,10 @@ Archivos de 1.1: `api/{database,routes,bootstrap,config}/`, `api/app/{Models,Pro
 
 Archivos: `api/app/Coord/Stations.php`, `api/app/Http/Controllers/Agent/{Login,Station,Decision}Controller.php`, `api/app/Http/Controllers/Human/{Session,Board,Card,Decision,Login,Host,Settings}Controller.php`, `api/tests/Feature/{Login,Station,Report,Decision,Board}Test.php`.
 
-- [ ] 2.1 Login por terminal y revocación; verificar con pruebas de cada escenario de `agent-identity` sobre login y credenciales
-- [ ] 2.2 Puestos, `Stations::resolve`, sesión única, reporte completo y `/status`; verificar con pruebas de puesto nuevo sin objetivo, objetivo que se conserva y que se reemplaza, puesto ocupado con y sin `take`, sesión desplazada, dos copias del proyecto, importante sin leer, reporte repetido y reporte de las 14:29
-- [ ] 2.3 Decisiones de punta a punta; verificar con pruebas de ida y vuelta, de que un agente recibe 403 al responder, de que otro puesto no ve ni aplica la respuesta, de una pregunta que cambia y de una respuesta que cambió antes de aplicarse
-- [ ] 2.4 Sesión de la persona, datos del tablero, lectura, PCs y ajustes; verificar con pruebas del límite de intentos, del filtro al marcar todo y de los agentes atrasados
+- [x] 2.1 Login por terminal y revocación; verificar con pruebas de cada escenario de `agent-identity` sobre login y credenciales
+- [x] 2.2 Puestos, `Stations::resolve`, sesión única, reporte completo y `/status`; verificar con pruebas de puesto nuevo sin objetivo, objetivo que se conserva y que se reemplaza, puesto ocupado con y sin `take`, sesión desplazada, dos copias del proyecto, importante sin leer, reporte repetido y reporte de las 14:29
+- [x] 2.3 Decisiones de punta a punta; verificar con pruebas de ida y vuelta, de que un agente recibe 403 al responder, de que otro puesto no ve ni aplica la respuesta, de una pregunta que cambia y de una respuesta que cambió antes de aplicarse
+- [x] 2.4 Sesión de la persona, datos del tablero, lectura, PCs y ajustes; verificar con pruebas del límite de intentos, del filtro al marcar todo y de los agentes atrasados
 
 ## 3. API: reservas, horario y avisos (agente 2)
 
@@ -74,8 +74,8 @@ Archivos: `api/Dockerfile`, `api/docker/`, `web/Dockerfile`, `web/Caddyfile`, `w
 
 - [x] 8.1 Imágenes y compose para Coolify con límites de memoria, volumen, registros rotados y sin puertos publicados; verificar que `docker compose config` es válido, que pasa las variables de la decisión 11 y que ningún archivo trae una contraseña (el servidor se prueba en 1.4)
 - [ ] 8.2 Pruebas y binarios de Windows y Linux en GitHub Actions; verificar que el archivo es válido y que el instalador baja por HTTPS una versión fija, comprueba la suma y no deja el binario si no coincide
-- [ ] 8.3 Skill con la conexión en segundo plano, el ciclo de cada reporte, el reloj de la decisión 10, la regla de los subagentes, `coord run` en segundo plano y la prohibición de abrir el tablero, aprobar códigos o usar la sesión de otro puesto; verificar que cada comando que nombra existe en `coord --help`
-- [ ] 8.4 README en inglés y en español con instalación, uso y límites conocidos; verificar que los dos tienen las mismas secciones
+- [x] 8.3 Skill con la conexión en segundo plano, el ciclo de cada reporte, el reloj de la decisión 10, la regla de los subagentes, `coord run` en segundo plano y la prohibición de abrir el tablero, aprobar códigos o usar la sesión de otro puesto; verificar que cada comando que nombra existe en `coord --help`
+- [x] 8.4 README en inglés y en español con instalación, uso y límites conocidos; verificar que los dos tienen las mismas secciones
 
 - [x] 8.5 Marca, en `brand/`, `DESIGN.md`, `PRODUCT.md`, `web/public/icons/` y `web/src/tokens.css`: símbolo y logotipo en SVG, íconos `favicon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png` y `badge-96.png`, y los colores de la decisión 13; verificar los contrastes con un cálculo y que el símbolo se reconoce a 16 px
 

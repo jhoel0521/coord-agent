@@ -179,7 +179,8 @@ JSON en ambos sentidos. Fechas en ISO 8601 UTC. Errores: `{ "message": "…" }` 
 | `GET /api/v1/status` | — | 200 `now, next_report_at, human, host, leases, stations` |
 
 - `human`: `{ available, mode }`. `answers[]`: `{ id, key, question, answer, answered_at }`.
-- `stations[]` de `/status`: los de esa PC, `{ project, root, section, goal, tool, seen_at }`, para saber qué secciones existen y cuál retomar.
+- `stations[]` de `/status`: los de esa PC y los de sus mismos proyectos en otras PCs, `{ project, host, here, root, section, goal, doing, tool, seen_at }`. `here` dice si es de esta PC y `doing` son los títulos de sus tarjetas en marcha. Así un agente sabe qué sección retomar y qué tarea ya tiene otro. Para apartar una tarea, manda un reporte con su tarjeta en `doing` antes de empezar; un reporte vale a cualquier hora.
+- `unread_important` es cuántas importantes del puesto siguen sin leer. El `status` de una decisión es `pending`, `answered` o `applied`.
 - `status`: `working`, `waiting`, `blocked`, `idle` o `done`.
 - `cards[]` (hasta 12): `{ key, col: doing|todo|done, important, title, summary?, section?, eta?, ref? }`.
 - `options[]` (hasta 6): `{ label, detail?, recommended }`.

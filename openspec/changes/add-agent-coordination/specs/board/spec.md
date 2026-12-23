@@ -91,6 +91,17 @@ La persona MUST poder marcar una tarjeta o todas como leídas, y deshacerlo. Al 
 - **WHEN** una tarjeta leída cambia de título, de columna o pasa a ser importante
 - **THEN** vuelve a figurar como no leída
 
+### Requirement: Agents see which tasks are taken
+Un agente MUST poder ver, antes de tomar una tarea, el objetivo y las tareas en marcha de los demás puestos de su proyecto, en cualquier PC. SHALL NOT recibir las decisiones de otro puesto.
+
+#### Scenario: Task already taken
+- **WHEN** un agente consulta el estado y otro puesto de su proyecto tiene en marcha «Corregir el inicio de sesión»
+- **THEN** ve esa tarea con su sección y su PC, y elige otra
+
+#### Scenario: Another project
+- **WHEN** en otra PC hay un agente de un proyecto que esta PC no tiene
+- **THEN** ese puesto no aparece en su estado
+
 ### Requirement: Highlighted block
 El tablero MUST mostrar arriba lo importante sin leer y las decisiones sin responder, separado por proyecto y con lo urgente primero.
 
