@@ -33,14 +33,16 @@ class SessionController extends Controller
             abort(401, 'El usuario o la contraseña no son correctos.');
         }
 
+        AuthenticatePerson::close($request);
         $request->session()->regenerate();
-        $request->session()->put('person', $fingerprint);
+        $request->session()->put(AuthenticatePerson::open());
 
         return response()->json(['logged_in' => true]);
     }
 
     public function destroy(Request $request)
     {
+        AuthenticatePerson::close($request);
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
