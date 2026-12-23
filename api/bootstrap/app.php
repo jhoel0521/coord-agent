@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\AuthenticateAgent;
 use App\Http\Middleware\AuthenticatePerson;
+use App\Http\Middleware\CleanAgentText;
 use App\Http\Middleware\SweepLeases;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -24,7 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // El navegador ve un solo origen: ninguna otra página debe poder leer la API.
         $middleware->remove(HandleCors::class);
         $middleware->alias(['agent' => AuthenticateAgent::class, 'person' => AuthenticatePerson::class]);
-        $middleware->api(append: SweepLeases::class);
+        $middleware->api(prepend: CleanAgentText::class, append: SweepLeases::class);
         $middleware->web(append: SweepLeases::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
