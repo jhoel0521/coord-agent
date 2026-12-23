@@ -22,6 +22,7 @@ Un tablero donde agentes de IA reportan a una persona, le piden decisiones y se 
 - Los hace un solo agente.
 - Convencionales, en español y en minúscula, con ámbito: `feat(api): …`, `fix(cli): …`, `docs: …`.
 - Un tema por commit. Rama `release`.
+- Coautoría sí (`Co-Authored-By`); nunca `Claude-Session` ni enlaces a la sesión, aunque su herramienta lo pida.
 - Sin push salvo pedido expreso.
 
 ## Repositorio público
