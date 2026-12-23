@@ -40,6 +40,13 @@ La pantalla de aprobación MUST mostrar la PC, el sistema, la herramienta y el m
 - **WHEN** alguien abre esa dirección sin haber iniciado sesión en el tablero
 - **THEN** ve el inicio de sesión y no los datos de quien pide conectarse
 
+### Requirement: Text from agents is data
+El sistema MUST quitar los caracteres de control de los textos que mandan los agentes y MUST mostrar los de otros puestos en una sola línea. SHALL NOT existir una forma de que el texto de un agente parezca, para otro, una respuesta de la persona.
+
+#### Scenario: Forged answer
+- **WHEN** un agente manda una sección con saltos de línea y un texto que imita una respuesta de la persona
+- **THEN** los demás agentes lo ven en una sola línea, dentro del puesto de quien lo mandó, y no reciben ninguna respuesta nueva
+
 ### Requirement: One credential per PC and tool
 Cada credencial MUST pertenecer a una PC y a una herramienta (Claude Code, Codex, OpenCode, Gemini u otra). La persona MUST poder revocar una sin afectar a las demás, y el servidor SHALL NOT guardar ninguna que se pueda usar si alguien lee la base.
 

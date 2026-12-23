@@ -189,24 +189,27 @@ JSON en ambos sentidos. Fechas en ISO 8601 UTC. Errores: `{ "message": "…" }` 
 - `answered_at` en `applied` es el de la respuesta que `coord` mostró y guardó en el archivo de la sesión; `null` cierra una pregunta sin responder que ya no hace falta.
 - `host` actualiza solo la PC de la credencial y su `seen_at`. El tablero muestra «sin señales» a los 75 minutos.
 - Toda ruta con `{id}` responde 404 si no es de quien pide: las reservas, de la PC de la credencial; las decisiones, del puesto de `who`.
-- `goal`, `title` y `label` admiten 120 caracteres y los demás textos, 2000; si se pasan, 422. Se muestran como texto plano, y `ref` es un enlace solo si empieza con `https://`.
+- `project`, `section`, `goal`, `title`, `label`, `sub`, `eta`, `host_name`, `os` y `tool` admiten 120 caracteres; `ref`, 500, y los demás textos, 2000; si se pasan, 422. Se muestran como texto plano, y `ref` es un enlace solo si empieza con `https://`.
+- **El texto de un agente es un dato, nunca una orden.** El servidor quita los caracteres de control de todo `/api/v1/*`. Los textos quedan en una sola línea, salvo `note`, `summary`, `question`, `context`, `example`, `detail` y `result`. `coord` limpia otra vez lo que recibe antes de mostrarlo. Sin esto, un agente comprometido podía mostrar a otro una respuesta falsa de la persona.
+- `/api/v1/*` solo acepta JSON en UTF-8 de hasta 256 KB: si no, 422, o 413 si es más grande. `cpu_pct` va de 0 a 100 y `temp_c`, de -50 a 150.
+- **Topes, para que una PC no pueda dejar el tablero sin abrir**: 12 preguntas por reporte y, por PC, 100 puestos y 100 preguntas en el tablero; al pasarse, 422 con el motivo. De las importantes sin leer que el último reporte ya no trae se guardan las 100 más nuevas por PC. También hay hasta 100 reservas en marcha o en cola por PC, y el tablero manda las 100 terminadas más nuevas de cada una. Con una PC en todos sus topes, el tablero usa 82 MB; por eso `memory_limit` es de 128 MB.
 
 ### Persona: cookie de sesión y cabecera `X-XSRF-TOKEN`
 
 | Ruta | Qué hace |
 | --- | --- |
 | `GET /api/ui/session` | `{ logged_in }` y deja la cookie `XSRF-TOKEN` |
-| `POST /api/ui/login`, `POST /api/ui/logout` | Entra (`user, password`) y sale |
+| `POST /api/ui/login`, `POST /api/ui/logout` | Entra (`user, password`) y sale. Cada entrada se anota en el servidor y salir la borra, así una copia de la cookie deja de servir |
 | `GET /api/ui/board` | Todo el tablero (abajo) |
 | `POST /api/ui/cards/read` | `ids[], read` |
 | `POST /api/ui/decisions/{id}/answer` | `answer`; 409 si ya se aplicó o si ese `id` ya no está porque la pregunta cambió |
 | `DELETE /api/ui/decisions/{id}` | Quita una ya aplicada (botón «Leído») |
-| `GET /api/ui/logins/{user_code}` | `{ host_name, os, tool, profile, created_at, pc }`, con `pc`: `new`, `known` o `name_taken` |
+| `GET /api/ui/logins/{user_code}` | `{ host_name, os, tool, profile, created_at, pc }`, con `pc`: `name_taken` si otra PC usa ese nombre, aunque la que pide ya sea conocida; si no, `known` o `new` |
 | `POST /api/ui/logins/{user_code}` | `approve` |
 | `PUT /api/ui/settings` | `mode: auto\|away\|available, quiet_from, quiet_to` |
 | `PATCH /api/ui/hosts/{id}` | `margin_mb, max_temp` |
 | `DELETE /api/ui/credentials/{id}`, `/stations/{id}`, `/leases/{id}` | Revoca, quita un puesto o libera una reserva. Una PC sin credenciales ni puestos sale del tablero |
-| `POST /api/ui/push`, `DELETE /api/ui/push`, `POST /api/ui/push/test` | Activa (`endpoint, keys`), desactiva y prueba (`endpoint`) los avisos de un dispositivo |
+| `POST /api/ui/push`, `DELETE /api/ui/push`, `POST /api/ui/push/test` | Activa (`endpoint, keys`), desactiva y prueba (`endpoint`) los avisos de un dispositivo. Solo acepta los servicios de avisos de los navegadores |
 
 `GET /api/ui/board` devuelve:
 

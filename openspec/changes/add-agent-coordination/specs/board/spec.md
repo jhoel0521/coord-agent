@@ -17,6 +17,13 @@ El tablero MUST pedir usuario y contraseña, y MUST frenar los intentos repetido
 - **WHEN** un agente usa su credencial para pedir los datos del tablero
 - **THEN** el servidor lo rechaza
 
+### Requirement: The board always opens
+Una PC SHALL NOT poder dejar el tablero sin abrir, mande lo que mande. Los datos imposibles o que pasen los topes MUST rechazarse con el motivo.
+
+#### Scenario: Impossible data
+- **WHEN** una PC manda una temperatura infinita, bytes que no son texto o más preguntas que el tope
+- **THEN** el servidor lo rechaza, y la persona sigue viendo el tablero y puede revocar esa PC
+
 ### Requirement: One filterable view
 El tablero MUST mostrar todos los puestos en una sola vista con el mismo formato, y MUST poder filtrarla por proyecto, agente y PC. Cada proyecto MUST tener su propia sección, con sus agentes, su avance y sus tarjetas, y SHALL NOT mezclarse con las de otro. En el filtro, cada agente es un puesto y MUST nombrarse por su sección y su herramienta.
 
@@ -126,6 +133,10 @@ El tablero MUST poder usarse completo en una pantalla de 360 px de ancho.
 #### Scenario: Answering from the phone
 - **WHEN** la persona abre el tablero a 360 px
 - **THEN** puede leer, filtrar, marcar como leído y responder decisiones sin desplazarse de costado
+
+#### Scenario: Progress first on the phone
+- **WHEN** la persona abre el tablero a 360 px y hay varios proyectos
+- **THEN** ve el avance de cada agente, y las tareas de cada proyecto están plegadas en una fila con sus cantidades que se abre al tocar
 
 ### Requirement: Interface follows the design rules
 Cada pantalla MUST cumplir los criterios de aceptación de `DESIGN.md` antes de publicarse.

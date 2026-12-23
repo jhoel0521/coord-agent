@@ -39,9 +39,9 @@ Del borrador sirven el reparto de cupo y cola de `Leases`, `Settings` y casi tod
 
 Archivos: `web/astro.config.mjs`, `web/src/pages/`, `web/src/app/{App,Login,Header,Filters,Attention,Project,Agent,Kanban,Card,Hosts}.tsx`, `web/src/components/`.
 
-- [ ] 4.1 Entrada, cabecera, filtros en la dirección y consulta cada 5 segundos; verificar en el navegador con datos de ejemplo que recargar conserva el filtro
-- [ ] 4.2 Bloque destacado y una sección por proyecto con su avance, sus agentes con objetivo y barra, y sus columnas; tarjetas, Leído, deshacer y Marcar todo; verificar con dos proyectos en el navegador a 360 px y a 1440 px, en claro y en oscuro
-- [ ] 4.3 PCs con RAM libre y reservada, pruebas en marcha y cola con su motivo; verificar con una PC con sensor, una sin sensor y una sin señales
+- [x] 4.1 Entrada, cabecera, filtros en la dirección y consulta cada 5 segundos; verificar en el navegador con datos de ejemplo que recargar conserva el filtro
+- [x] 4.2 Bloque destacado y una sección por proyecto con su avance, sus agentes con objetivo y barra, y sus columnas; tarjetas, Leído, deshacer y Marcar todo; verificar con dos proyectos en el navegador a 360 px y a 1440 px, en claro y en oscuro
+- [x] 4.3 PCs con RAM libre y reservada, pruebas en marcha y cola con su motivo; verificar con una PC con sensor, una sin sensor y una sin señales
 
 - [ ] 4.4 Diseño con Impeccable (agente 8), en los componentes comunes, la entrada y después todas las pantallas; verificar cada punto de «Acceptance» en `DESIGN.md` con capturas, medidas de los bordes y las órdenes `detect`, `critique` y `audit`
 
@@ -49,10 +49,10 @@ Archivos: `web/astro.config.mjs`, `web/src/pages/`, `web/src/app/{App,Login,Head
 
 Archivos: `web/src/app/{Decisions,Settings,Activate}.tsx`, `web/src/lib/push.ts`, `web/public/{sw.js,manifest.webmanifest}`.
 
-- [ ] 5.1 Bandeja con contador, respuesta con un toque o con palabras y cambio de respuesta; verificar que un texto a medio escribir no se pierde cuando el tablero se actualiza
-- [ ] 5.2 Ajustes de ventana, modo viaje, PCs, credenciales y límites; verificar que revocar pide confirmación
-- [ ] 5.3 Pantalla de aprobación de `/activar`; verificar aprobar, rechazar, código vencido, visita sin sesión y PC con un nombre ya usado
-- [ ] 5.4 Aplicación instalable y avisos por dispositivo; verificar que activar, probar y desactivar funciona en Chrome
+- [x] 5.1 Bandeja con contador, respuesta con un toque o con palabras y cambio de respuesta; verificar que un texto a medio escribir no se pierde cuando el tablero se actualiza
+- [x] 5.2 Ajustes de ventana, modo viaje, PCs, credenciales y límites; verificar que revocar pide confirmación
+- [x] 5.3 Pantalla de aprobación de `/activar`; verificar aprobar, rechazar, código vencido, visita sin sesión y PC con un nombre ya usado
+- [x] 5.4 Aplicación instalable y avisos por dispositivo; verificar que activar, probar y desactivar funciona en Chrome
 
 ## 6. Programa: conexión, identidad y reportes (agente 5)
 
@@ -66,9 +66,9 @@ Archivos: `cli/src/{main,config,http,identity,login,board,skill}.rs`.
 
 Archivos: `cli/src/{run,machine,job,lock}.rs`, `cli/tests/run.rs`.
 
-- [ ] 7.1 Medir RAM, CPU y temperatura; verificar con pruebas que un valor fijo o imposible se descarta y que se lee el formato de LibreHardwareMonitor
-- [ ] 7.2 `coord run` con espera, latidos y procesos atados, empezando por estos últimos y avisando a quien coordina si no se cumplen; verificar que un comando que termina con 7 devuelve 7, que `coord run -- pnpm --version` funciona en Windows y que, al matar a `coord` desde la herramienta del agente, terminan la prueba y los procesos que ella lanzó
-- [ ] 7.3 Corte por falta de RAM y funcionamiento sin servidor; verificar con lecturas simuladas, sin llenar la memoria de la PC, y con dos procesos a la vez sin servidor y sin `coord start`
+- [x] 7.1 Medir RAM, CPU y temperatura; verificar con pruebas que un valor fijo o imposible se descarta y que se lee el formato de LibreHardwareMonitor
+- [x] 7.2 `coord run` con espera, latidos y procesos atados, empezando por estos últimos y avisando a quien coordina si no se cumplen; verificar que un comando que termina con 7 devuelve 7, que `coord run -- pnpm --version` funciona en Windows y que, al matar a `coord` desde la herramienta del agente, terminan la prueba y los procesos que ella lanzó
+- [x] 7.3 Corte por falta de RAM y funcionamiento sin servidor; verificar con lecturas simuladas, sin llenar la memoria de la PC, y con dos procesos a la vez sin servidor y sin `coord start`
 
 ## 8. Despliegue, skill y documentación (agente 7)
 
