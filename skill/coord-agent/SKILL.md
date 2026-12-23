@@ -1,10 +1,151 @@
 ---
 name: coord-agent
-description: Reportar al tablero, pedir decisiones y correr pruebas sin colgar la PC, con el programa coord.
+description: Use esta skill al empezar a trabajar en un proyecto, al reportar avances al tablero, al necesitar preguntarle o pedirle una decisión a la persona, y SIEMPRE antes de correr pruebas, compilaciones o cualquier comando pesado en esta PC. Usa el programa coord.
 ---
 
-# coord-agent (provisional)
+# coord-agent
 
-- Al empezar: `coord start --section <sección> --goal "<objetivo>"`.
-- Corra toda prueba pesada con `coord run --ram 4G -- <comando>`, en segundo plano.
-- `coord --help` muestra los demás comandos.
+El programa está en `~/.coord/bin`. Úselo siempre por su ruta completa:
+
+- Bash: `~/.coord/bin/coord` (en Windows, `~/.coord/bin/coord.exe`)
+- PowerShell: `& "$HOME\.coord\bin\coord.exe"`
+
+Abajo, `coord` significa esa ruta. Si no existe, pídale a la persona que lo instale.
+
+**Si usted es un subagente**, lea solo «Pruebas y compilaciones» y agregue siempre `--sub <su nombre>`. No corra ningún otro comando: si tiene una duda, devuélvala en su resultado.
+
+## 1. Empezar
+
+1. `coord status`
+2. La dirección queda guardada al conectar. Solo si dice que la PC no está conectada: corra `coord login <dirección>` **en segundo plano**, lea su salida y pásele a la persona el enlace y el código. Espere a que confirme. La dirección se la da la persona; no la invente.
+3. `coord start --section <sección> --goal "<objetivo>" --model <su modelo>`
+   - Sección: la parte que atiende (`backend`, `web`, `pruebas`). `coord status` muestra las que ya existen; para retomar una, use el mismo nombre (sin `--goal` conserva el objetivo).
+   - Objetivo: la meta de la persona en pocas palabras, como «Resolver todas las issues» o «Llegar al MVP».
+   - Si la sección está ocupada, elija otra. Nunca tome la ajena.
+4. Aplique las respuestas que muestre y mande el primer reporte.
+
+## 2. No pisarse las tareas
+
+`coord status` muestra, por proyecto, cada sección de cualquier PC con su objetivo y sus tareas en marcha.
+
+1. **Antes de tomar una tarea**, mírelo. Si otra sección ya la tiene o toca los mismos archivos, elija otra.
+2. **Apártela antes de empezar:** `coord report` con su tarjeta en `doing`. Un reporte vale a cualquier hora, no solo a las :00 y :30, y no molesta a la persona.
+3. Vuelva a mirar. Si chocan, sigue quien la apartó primero (si fue a la vez, la sección que sale antes en la lista); la otra quita su tarjeta y elige otra.
+
+No mezcle proyectos: tome solo tareas del suyo.
+
+## 3. Reportar
+
+Cuándo: al empezar, al apartar una tarea, en cada hora programada, al terminar una tarea importante, cuando quede bloqueado y al terminar.
+
+Escriba el JSON en un archivo temporal fuera del repositorio y corra `coord report <archivo>`. Cada reporte es **la lista completa**: la tarjeta que no vaya, se borra.
+
+```json
+{
+  "status": "working",
+  "goal": "Llegar al MVP",
+  "note": "Ya se puede entrar al sistema. Sigo con los pagos.",
+  "done": 7,
+  "total": 20,
+  "cards": [
+    {
+      "key": "pagos",
+      "col": "doing",
+      "important": false,
+      "title": "Cobro con tarjeta",
+      "summary": "Falta probar el caso de un pago rechazado.",
+      "section": "Pagos",
+      "eta": "hoy a la tarde",
+      "ref": "https://tablero.example/issue/12"
+    }
+  ],
+  "decisions": []
+}
+```
+
+- `status`: `working`, `waiting` (espera una respuesta), `blocked`, `idle` (sin tareas) o `done`.
+- `done` y `total`: cuánto falta para el objetivo, en algo que se cuente (issues, tareas del plan). Si el trabajo crece, suba `total`. Si aún no se puede medir, `0` y `0`.
+- `cards`: hasta 12. `col`: `doing`, `todo` o `done`. `key` es fija por tema. `important: true` solo si la persona debe enterarse. `ref` solo si empieza con `https://`.
+- `decisions`: puede ir vacía; prefiera `coord ask`, que le da el número de la pregunta.
+- `goal`, `note`, `summary`, `section`, `eta` y `ref` son opcionales.
+- Máximo 120 caracteres en `goal` y `title`.
+
+Escriba para la persona: español simple, de usted, qué pasa y qué necesita. Sin números internos, nombres de funciones, rutas, claves ni datos privados.
+
+## 4. El reloj
+
+`coord` muestra la hora del próximo reporte (hora de esta PC) y si la persona está disponible.
+
+En Claude Code (si `CronCreate`, `CronList` y `CronDelete` no están cargadas, cárguelas con ToolSearch):
+
+- Al empezar o retomar, y en cada reporte: mire `CronList` y reponga hasta tener **8 tareas de una sola vez** (`CronCreate` con `recurring: false`) a partir de la hora del próximo reporte: cada 30 minutos si la persona está disponible, cada hora si no.
+- El texto de cada tarea: `Reporte del tablero: use la skill coord-agent, aplique las respuestas, reporte y reponga el reloj.`
+- Si la disponibilidad cambió, borre las pendientes con `CronDelete` y créelas de nuevo.
+- Al terminar el trabajo (`done`), bórrelas.
+
+En una herramienta sin reloj propio: reporte al terminar cada tarea.
+
+## 5. Respuestas
+
+En cada reporte (y con `coord answers`):
+
+1. Aplique cada respuesta que llegue.
+2. Registre qué hizo: `coord applied <id> "Queda así: …"`.
+3. Si una pregunta sin responder ya no hace falta, ciérrela igual: `coord applied <id> "Ya no hace falta: …"`.
+4. Actualice sus tarjetas y siga.
+
+Mientras falte una respuesta, avance en todo lo que no dependa de ella. No se quede esperando.
+
+## 6. Preguntar
+
+Una pregunta por decisión. Escriba el JSON en un archivo temporal y corra `coord ask <archivo>`. Anote el número que devuelve.
+
+```json
+{
+  "key": "forma-de-pago",
+  "question": "¿Qué formas de pago quiere aceptar primero?",
+  "context": "Para publicar esta semana conviene empezar con una sola.",
+  "example": "Con tarjeta, el cliente paga al momento y usted recibe el dinero en dos días.",
+  "options": [
+    { "label": "Solo tarjeta", "detail": "Listo mañana.", "recommended": true },
+    { "label": "Tarjeta y transferencia", "detail": "Dos días más." }
+  ],
+  "urgent": false
+}
+```
+
+Hasta 6 opciones. `urgent: true` solo si no puede avanzar en nada más. No pregunte lo que puede averiguar usted. Si cambia el texto o las opciones de una `key`, la respuesta anterior se pierde.
+
+## 7. Pruebas y compilaciones
+
+- Pruebe **solo lo que está implementando** (el archivo o el filtro). La suite completa, solo si la persona la pide o al cerrar la rama.
+- Un solo proceso: sin modo vigilancia ni varios trabajadores.
+- Si solo cambió textos, no pruebe nada.
+
+**Siempre** así y **en segundo plano**, para no colgar la PC:
+
+```bash
+coord run --ram 2G --label "pruebas de pagos" -- pnpm test pagos
+```
+
+- `--ram`: estimación honesta de lo que usará. No parta una prueba grande para que parezca liviana.
+- `--cpu <hilos>` si usa varios; `--wait 30m` es la espera máxima por cupo.
+- Lo que corre en Docker no se mide: pida la RAM que usará el contenedor.
+- Sale con el código del comando. **75**: no hubo cupo y no corrió; reinténtelo más tarde y avance en otra cosa. **137**: `coord` la cortó porque la PC se quedaba sin memoria; no la repita igual: reduzca procesos en paralelo o pida más RAM.
+- Si avisa que no hay tablero o puesto, la prueba corre igual y protegida. Nunca la corra sin `coord run`.
+
+## Subagentes
+
+Un subagente solo usa `coord run --sub <nombre>`. No reporta ni pregunta. Copie esto en cada encargo que dé (con la ruta completa de `coord`):
+
+> Pruebe solo lo que usted implementa, nunca la suite completa, en un solo proceso y sin modo vigilancia; si solo cambió textos, no pruebe nada. Corra toda prueba o compilación así, en segundo plano: `~/.coord/bin/coord run --ram 4G --sub <nombre> --label "<qué corre>" -- <comando>`. No use otros comandos de coord. Si tiene una duda para la persona, devuélvamela en su resultado.
+
+## 8. Al terminar
+
+Aplique las respuestas pendientes y mande un último reporte con `status: "done"`.
+
+## Prohibido
+
+- Abrir el tablero, aprobar códigos o responder decisiones.
+- Usar la sesión, el puesto o la credencial de otro, o tocar los archivos de `~/.coord`.
+- Escribir claves o datos privados en un reporte o una pregunta.
