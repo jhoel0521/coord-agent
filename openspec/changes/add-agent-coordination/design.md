@@ -114,11 +114,11 @@ Un contenedor con SQLite (`WAL`, `busy_timeout` de 5 s y transacciones `IMMEDIAT
 - **Medidas**: `ram_free_mb` es la memoria disponible (`available_memory()`), no la libre, que en Linux descuenta la caché. `used_mb` suma `coord run` y sus descendientes, sin hilos (`without_tasks()`). La temperatura se descarta fuera de 25 a 115 °C, o si no cambia en 5 lecturas mientras la CPU varía 30 puntos.
 - **Liberada por la persona**: `beat` responde `cancelled` con `kill: false`. Una prueba en marcha sigue, y `coord` avisa y deja de latir; una en cola termina con 75.
 - **Prueba cortada**: al recibir `killed`, el servidor crea en su puesto una tarjeta importante (`kill-<id>`, en `done`) con lo reservado y lo usado, y la avisa solo con `testKilled`.
-- **PC sin RAM** (menos de 1024 MB en dos latidos seguidos de la misma reserva, que cuenta el servidor): el servidor elige a la que más se pasó de su reserva y solo esa se corta. Si el servidor no contesta en 2 s, se corta la que excedió la suya.
+- **PC sin RAM** (menos de 1024 MB en dos latidos seguidos de la misma reserva, que cuenta el servidor): el servidor elige a la que más se pasó de su reserva y solo esa se corta. Si ninguna se pasó, corta la que más RAM usa. Si el servidor no contesta en 2 s, `coord` corta la suya si excedió lo reservado; si no, espera 10 s y la corta si la PC sigue igual.
 
 ### 8. El reporte es la lista completa, no un cambio
 
-Cada reporte manda todas las tarjetas del puesto y reemplaza las anteriores. Repetirlo no cambia nada y un agente no puede acumular basura. El avance sale de `done` y `total`, no de contar tarjetas. Las preguntas son la excepción: `decisions[]` solo agrega o actualiza por `key`, y omitir una no la borra.
+Cada reporte manda todas las tarjetas del puesto y reemplaza las anteriores. Repetirlo no cambia nada y un agente no puede acumular basura. Cada puesto tiene un objetivo (`goal`), y `done` de `total` es cuánto lleva hacia él; no sale de contar tarjetas. El objetivo se pone al empezar: `start` responde 422 si el puesto no tiene uno y el pedido no lo trae. Un `goal` nuevo, en `start` o en un reporte, reemplaza al anterior. Las preguntas son la excepción: `decisions[]` solo agrega o actualiza por `key`, y omitir una no la borra.
 
 ### 9. Rust se compila en GitHub Actions
 
@@ -146,6 +146,16 @@ Los deja escritos el grupo 1, con respuestas vacías, para que nadie espere a na
 - **Web**: `App` monta `Decisions({ board, filter })` y `Settings({ board, open, onClose })`; la página `/activar` monta `Activate({ code })`, con `Login` delante si no hay sesión. Un aviso push es `{ title, body, url, tag }`, con `url` `/?tab=decisiones` o `/?tab=tablero`, que `App` lee.
 - **Programa**: `identity::current() -> Result<Who>`, `http::post(ruta, json) -> Result<Value, Failure>` con `Failure::{Offline, Rejected { status, message }}`, `machine::sample() -> Machine` y `run::run(args) -> i32`.
 
+### 13. Marca
+
+Símbolo de cinco flechas en formación, con la primera en el color de acento. Tinta `#0B0F19`, acento `#00D2FF`, secundario `#6366F1`, fondo claro `#F4F7FB` y fondo oscuro `#080C16`; tipografías Geist y Geist Mono. El cian no se lee sobre fondo claro: ahí el acento es una versión oscura que llega a 4,5:1.
+
+Las reglas de uso están en `DESIGN.md` y los archivos, en `brand/` y `web/public/icons/`. `web/src/tokens.css` es un bloque `@theme` de Tailwind 4 con `light-dark()`. El código usa solo estos nombres: `--color-bg`, `--color-surface`, `--color-raised`, `--color-line`, `--color-ink`, `--color-muted`, `--color-accent`, `--color-on-accent`, `--color-ok`, `--color-warn`, `--color-danger`, `--color-info`, `--font-sans`, `--font-mono`, `--radius-sm`, `--radius-md` y `--radius-lg`.
+
+### 14. El tablero se agrupa por proyecto
+
+Cada proyecto es una sección aparte, en orden alfabético para que no salte de lugar: nombre, contadores, barra de avance, una fila por agente con su objetivo y su barra, y sus tres columnas. Nunca hay tarjetas de dos proyectos en una columna. La clave es `project`, así el mismo proyecto en dos PCs es una sola sección. Cada sección se puede plegar y el navegador lo recuerda. Arriba de todo queda solo lo que necesita a la persona, también separado por proyecto.
+
 ## Contrato de la API
 
 JSON en ambos sentidos. Fechas en ISO 8601 UTC. Errores: `{ "message": "…" }` en español, con 401, 403, 404, 409, 410, 422 o 429. `who` es `{ root, section, session }`. `host` es `{ os, ram_total_mb, ram_free_mb, cpu_threads, cpu_pct, temp_c }`, con `temp_c` en `null` si no hay sensor.
@@ -158,8 +168,8 @@ JSON en ambos sentidos. Fechas en ISO 8601 UTC. Errores: `{ "message": "…" }` 
 | --- | --- | --- |
 | `POST /api/v1/login` (sin credencial) | `machine_id, host_name, os, tool, profile?` | 201 `device_code, user_code, verify_url, interval, expires_in` |
 | `POST /api/v1/login/token` (sin credencial) | `device_code` | 200 `token, host, tool`; 202 pendiente; 403 rechazado; 410 vencido o ya entregado |
-| `POST /api/v1/start` | `who, project, provider?, model?, profile?, branch?, take, host` | 200 `station, next_report_at, human, answers`; 409 `message, occupant: { session, tool, seen_at }` |
-| `POST /api/v1/report` | `who, status, note?, done, total, cards[], decisions[]?, host` | 200 `next_report_at, human, answers, unread_important` |
+| `POST /api/v1/start` | `who, project, goal?, provider?, model?, profile?, branch?, take, host` | 200 `station, next_report_at, human, answers`; 409 `message, occupant: { session, tool, seen_at }`; 422 si falta el objetivo |
+| `POST /api/v1/report` | `who, status, goal?, note?, done, total, cards[], decisions[]?, host` | 200 `next_report_at, human, answers, unread_important` |
 | `POST /api/v1/decisions` | `who, key, question, context?, example?, options[], urgent` | 201 `id, status` |
 | `POST /api/v1/answers` | `who` | 200 `answers` |
 | `POST /api/v1/decisions/{id}/applied` | `who, result, answered_at` | 200; 409 si la respuesta cambió y hay que leerla de nuevo |
@@ -169,7 +179,7 @@ JSON en ambos sentidos. Fechas en ISO 8601 UTC. Errores: `{ "message": "…" }` 
 | `GET /api/v1/status` | — | 200 `now, next_report_at, human, host, leases, stations` |
 
 - `human`: `{ available, mode }`. `answers[]`: `{ id, key, question, answer, answered_at }`.
-- `stations[]` de `/status`: los de esa PC, `{ project, root, section, tool, seen_at }`, para saber qué secciones existen y cuál retomar.
+- `stations[]` de `/status`: los de esa PC, `{ project, root, section, goal, tool, seen_at }`, para saber qué secciones existen y cuál retomar.
 - `status`: `working`, `waiting`, `blocked`, `idle` o `done`.
 - `cards[]` (hasta 12): `{ key, col: doing|todo|done, important, title, summary?, section?, eta?, ref? }`.
 - `options[]` (hasta 6): `{ label, detail?, recommended }`.
@@ -178,7 +188,7 @@ JSON en ambos sentidos. Fechas en ISO 8601 UTC. Errores: `{ "message": "…" }` 
 - `answered_at` en `applied` es el de la respuesta que `coord` mostró y guardó en el archivo de la sesión; `null` cierra una pregunta sin responder que ya no hace falta.
 - `host` actualiza solo la PC de la credencial y su `seen_at`. El tablero muestra «sin señales» a los 75 minutos.
 - Toda ruta con `{id}` responde 404 si no es de quien pide: las reservas, de la PC de la credencial; las decisiones, del puesto de `who`.
-- `title` y `label` admiten 120 caracteres y los demás textos, 2000; si se pasan, 422. Se muestran como texto plano, y `ref` es un enlace solo si empieza con `https://`.
+- `goal`, `title` y `label` admiten 120 caracteres y los demás textos, 2000; si se pasan, 422. Se muestran como texto plano, y `ref` es un enlace solo si empieza con `https://`.
 
 ### Persona: cookie de sesión y cabecera `X-XSRF-TOKEN`
 
@@ -204,7 +214,7 @@ JSON en ambos sentidos. Fechas en ISO 8601 UTC. Errores: `{ "message": "…" }` 
   now, tz, updated_at, push_key,
   clock: { quiet, mode, quiet_from, quiet_to, next },
   stations: [{ id, host_id, project, root, section, tool, provider, model, profile, branch,
-               status, note, done, total, reported_at, late }],
+               goal, status, note, done, total, reported_at, late }],
   cards: [{ id, station_id, col, important, title, summary, section, eta, ref, read_at, updated_at }],
   decisions: [{ id, station_id, question, context, example, options, urgent, answer, answered_at,
                 result, applied_at, created_at }],
@@ -222,7 +232,7 @@ Estados de una reserva: `queued`, `running`, `finished`, `killed`, `cancelled`, 
 | Comando | Qué hace |
 | --- | --- |
 | `coord login <dirección> [--tool …]` | Conecta esta PC y herramienta |
-| `coord start --section <s> [--project …] [--model …]` | Toma el puesto de esta sesión |
+| `coord start --section <s> --goal "…" [--project …] [--model …]` | Toma el puesto de esta sesión con su objetivo. Sin `--goal`, conserva el que ya tenía |
 | `coord report [archivo.json]` | Manda el reporte completo; sin archivo, lee la entrada estándar |
 | `coord ask [archivo.json]` | Deja una decisión |
 | `coord answers` y `coord applied <id> "Queda así: …"` | Lee las respuestas y registra qué se hizo |

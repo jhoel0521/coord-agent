@@ -59,11 +59,15 @@ La reserva MUST liberarse cuando el comando termina, falla o se interrumpe, y MU
 - **THEN** el tablero deja de contar esa reserva a los 90 segundos
 
 ### Requirement: Low memory protection
-Con menos de 1 GB de RAM libre en dos lecturas seguidas, `coord` MUST cortar la prueba que más se pasó de su reserva y avisar a la persona. SHALL NOT terminar ningún programa que no haya lanzado.
+Con menos de 1 GB de RAM libre en dos lecturas seguidas, `coord` MUST cortar la prueba que más se pasó de su reserva o, si ninguna se pasó, la que más RAM usa, y avisar a la persona. SHALL NOT terminar ningún programa que no haya lanzado.
 
 #### Scenario: Test uses more than it reserved
 - **WHEN** una prueba reservó 4 GB, usa 12 GB y la PC queda con menos de 1 GB libre
 - **THEN** `coord` la corta, termina con el código 137 y el tablero muestra una alerta con lo reservado y lo usado
+
+#### Scenario: Every test within its reservation
+- **WHEN** otro programa deja la PC con menos de 1 GB libre y ninguna prueba se pasó de su reserva
+- **THEN** `coord` corta la que más RAM usa y el tablero muestra la alerta
 
 #### Scenario: Another program uses the memory
 - **WHEN** la RAM se agota y no hay ninguna prueba lanzada con `coord`

@@ -6,7 +6,8 @@ Varios agentes de IA trabajan a la vez en proyectos y PCs distintos, y la person
 
 ## What Changes
 
-- **Un solo tablero** para todos los proyectos, agentes y PCs, con el mismo formato, filtros, avance y tarjetas que no se acumulan.
+- **Un solo tablero** para todos los proyectos, agentes y PCs, con el mismo formato, filtros, avance y tarjetas que no se acumulan. Cada proyecto va en su propia sección, sin mezclarse con los demás.
+- **Un objetivo por agente**, como «Resolver todas las issues» o «Llegar al MVP», con una barra que muestra cuánto lleva.
 - **Login por terminal**, como el de Claude: el agente corre `coord login`, la persona aprueba un código desde el navegador o el celular y la terminal queda conectada. Nadie copia claves.
 - **Identidad que no se mezcla**: cada puesto es una PC, una carpeta de proyecto y una sección. Un puesto tiene una sola sesión a la vez. La herramienta (Claude Code, Codex, OpenCode, Gemini), el modelo y la rama se muestran, pero no definen el puesto.
 - **Subagentes bajo su maestro**: el maestro reporta y pregunta; los subagentes solo reservan RAM y CPU, y aparecen dentro del puesto del maestro.

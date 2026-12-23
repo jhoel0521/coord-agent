@@ -7,7 +7,7 @@ Junta en una bandeja todo lo que los agentes necesitan que la persona decida, y 
 ## ADDED Requirements
 
 ### Requirement: Agents ask in one tray
-Un agente MUST poder dejar una pregunta con contexto, un ejemplo, opciones con la recomendada marcada y si es urgente. La bandeja MUST mostrar cuántas faltan responder.
+Un agente MUST poder dejar una pregunta con contexto, un ejemplo, opciones con la recomendada marcada y si es urgente. La bandeja MUST agruparlas por proyecto y mostrar cuántas faltan responder.
 
 #### Scenario: New question
 - **WHEN** un agente deja una pregunta

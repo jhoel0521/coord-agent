@@ -1,6 +1,6 @@
 # Tasks
 
-Siete agentes escriben y uno coordina, integra y despliega. El grupo 1 deja la base, que se guarda en un commit antes de seguir; la tarea 8.1 empieza al mismo tiempo. Después los grupos 2 a 8 corren en paralelo: cada agente toca solo los archivos que nombra su grupo y corre solo sus pruebas. Los archivos que solo nombra el grupo 1 los cambia después quien coordina, a pedido.
+Siete agentes escriben y uno coordina, integra y despliega. La marca (8.5) ya está hecha. El grupo 1 deja la base, que se guarda en un commit antes de seguir; la tarea 8.1 empieza al mismo tiempo. Después los grupos 2 a 8 corren en paralelo: cada agente toca solo los archivos que nombra su grupo y corre solo sus pruebas. Los archivos que solo nombra el grupo 1 los cambia después quien coordina, a pedido.
 
 Compilar, correr `pnpm build` o abrir el navegador se hace por turnos, para no repetir el cuelgue: el agente pide turno a quien coordina y avisa al terminar. Si algo falla por un archivo ajeno, avisa y no lo toca.
 
@@ -20,7 +20,7 @@ Archivos de 1.1: `api/{database,routes,bootstrap,config}/`, `api/app/{Models,Pro
 Archivos: `api/app/Coord/Stations.php`, `api/app/Http/Controllers/Agent/{Login,Station,Decision}Controller.php`, `api/app/Http/Controllers/Human/{Session,Board,Card,Decision,Login,Host,Settings}Controller.php`, `api/tests/Feature/{Login,Station,Report,Decision,Board}Test.php`.
 
 - [ ] 2.1 Login por terminal y revocación; verificar con pruebas de cada escenario de `agent-identity` sobre login y credenciales
-- [ ] 2.2 Puestos, `Stations::resolve`, sesión única, reporte completo y `/status`; verificar con pruebas de puesto ocupado con y sin `take`, sesión desplazada, dos copias del proyecto, importante sin leer, reporte repetido y reporte de las 14:29
+- [ ] 2.2 Puestos, `Stations::resolve`, sesión única, reporte completo y `/status`; verificar con pruebas de puesto nuevo sin objetivo, objetivo que se conserva y que se reemplaza, puesto ocupado con y sin `take`, sesión desplazada, dos copias del proyecto, importante sin leer, reporte repetido y reporte de las 14:29
 - [ ] 2.3 Decisiones de punta a punta; verificar con pruebas de ida y vuelta, de que un agente recibe 403 al responder, de que otro puesto no ve ni aplica la respuesta, de una pregunta que cambia y de una respuesta que cambió antes de aplicarse
 - [ ] 2.4 Sesión de la persona, datos del tablero, lectura, PCs y ajustes; verificar con pruebas del límite de intentos, del filtro al marcar todo y de los agentes atrasados
 
@@ -37,15 +37,15 @@ Del borrador sirven el reparto de cupo y cola de `Leases`, `Settings` y casi tod
 
 ## 4. Web: tablero (agente 3)
 
-Archivos: `web/astro.config.mjs`, `web/src/pages/`, `web/src/app/{App,Login,Header,Filters,Attention,Kanban,Card,Hosts}.tsx`, `web/src/components/`.
+Archivos: `web/astro.config.mjs`, `web/src/pages/`, `web/src/app/{App,Login,Header,Filters,Attention,Project,Agent,Kanban,Card,Hosts}.tsx`, `web/src/components/`.
 
 - [ ] 4.1 Entrada, cabecera, filtros en la dirección y consulta cada 5 segundos; verificar en el navegador con datos de ejemplo que recargar conserva el filtro
-- [ ] 4.2 Bloque destacado, columnas, tarjetas, Leído, deshacer y Marcar todo; verificar en el navegador a 360 px y a 1440 px, en claro y en oscuro
+- [ ] 4.2 Bloque destacado y una sección por proyecto con su avance, sus agentes con objetivo y barra, y sus columnas; tarjetas, Leído, deshacer y Marcar todo; verificar con dos proyectos en el navegador a 360 px y a 1440 px, en claro y en oscuro
 - [ ] 4.3 PCs con RAM libre y reservada, pruebas en marcha y cola con su motivo; verificar con una PC con sensor, una sin sensor y una sin señales
 
 ## 5. Web: decisiones, ajustes, aprobación y avisos (agente 4)
 
-Archivos: `web/src/app/{Decisions,Settings,Activate}.tsx`, `web/src/lib/push.ts`, `web/public/{sw.js,manifest.webmanifest,icons/}`.
+Archivos: `web/src/app/{Decisions,Settings,Activate}.tsx`, `web/src/lib/push.ts`, `web/public/{sw.js,manifest.webmanifest}`.
 
 - [ ] 5.1 Bandeja con contador, respuesta con un toque o con palabras y cambio de respuesta; verificar que un texto a medio escribir no se pierde cuando el tablero se actualiza
 - [ ] 5.2 Ajustes de ventana, modo viaje, PCs, credenciales y límites; verificar que revocar pide confirmación
@@ -57,7 +57,7 @@ Archivos: `web/src/app/{Decisions,Settings,Activate}.tsx`, `web/src/lib/push.ts`
 Archivos: `cli/src/{main,config,http,identity,login,board,skill}.rs`.
 
 - [ ] 6.1 `login`, detección de la herramienta y credenciales locales; verificar con pruebas de la detección y del archivo guardado
-- [ ] 6.2 `start` con carpeta principal, proyecto y sesión viva; verificar con pruebas en una copia, en un worktree, en dos copias, con un proceso ya cerrado y con una sesión reiniciada en el mismo proceso
+- [ ] 6.2 `start` con objetivo, carpeta principal, proyecto y sesión viva; verificar con pruebas en una copia, en un worktree, en dos copias, con un proceso ya cerrado y con una sesión reiniciada en el mismo proceso
 - [ ] 6.3 `report`, `ask`, `answers`, `applied`, `status` y `skill install`; verificar con pruebas de lectura de JSON en UTF-8, con BOM y en UTF-16
 
 ## 7. Programa: pruebas con reserva (agente 6)
@@ -77,7 +77,10 @@ Archivos: `api/Dockerfile`, `api/docker/`, `web/Dockerfile`, `web/Caddyfile`, `w
 - [ ] 8.3 Skill con la conexión en segundo plano, el ciclo de cada reporte, el reloj de la decisión 10, la regla de los subagentes, `coord run` en segundo plano y la prohibición de abrir el tablero, aprobar códigos o usar la sesión de otro puesto; verificar que cada comando que nombra existe en `coord --help`
 - [ ] 8.4 README en inglés y en español con instalación, uso y límites conocidos; verificar que los dos tienen las mismas secciones
 
+- [x] 8.5 Marca, en `brand/`, `DESIGN.md`, `PRODUCT.md`, `web/public/icons/` y `web/src/tokens.css`: símbolo y logotipo en SVG, íconos `favicon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png` y `badge-96.png`, y los colores de la decisión 13; verificar los contrastes con un cálculo y que el símbolo se reconoce a 16 px
+
 ## 9. Integración y producción (coordinador)
+
 
 - [ ] 9.1 Correr todas las pruebas y levantar las dos imágenes en local con la configuración de producción; verificar inicio de sesión, login por terminal, reporte, decisión y reserva de punta a punta, y que con `curl` un `POST` a `/api/ui` sin `X-XSRF-TOKEN` recibe 419
 - [ ] 9.2 Desplegar la versión completa en Coolify; verificar HTTPS, inicio de sesión, que los datos sobreviven a un segundo despliegue y que un `X-Forwarded-For` inventado no evita el límite de intentos

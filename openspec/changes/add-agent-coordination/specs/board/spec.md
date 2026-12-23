@@ -18,7 +18,11 @@ El tablero MUST pedir usuario y contraseña, y MUST frenar los intentos repetido
 - **THEN** el servidor lo rechaza
 
 ### Requirement: One filterable view
-El tablero MUST mostrar todos los puestos en una sola vista con el mismo formato, y MUST poder filtrarla por proyecto, agente y PC. En el filtro, cada agente es un puesto y MUST nombrarse por su sección y su herramienta.
+El tablero MUST mostrar todos los puestos en una sola vista con el mismo formato, y MUST poder filtrarla por proyecto, agente y PC. Cada proyecto MUST tener su propia sección, con sus agentes, su avance y sus tarjetas, y SHALL NOT mezclarse con las de otro. En el filtro, cada agente es un puesto y MUST nombrarse por su sección y su herramienta.
+
+#### Scenario: Two projects at once
+- **WHEN** hay agentes trabajando en dos proyectos
+- **THEN** el tablero muestra dos secciones, cada una con sus agentes, su avance y sus tres columnas
 
 #### Scenario: Filter by project
 - **WHEN** la persona elige un proyecto
@@ -28,8 +32,27 @@ El tablero MUST mostrar todos los puestos en una sola vista con el mismo formato
 - **WHEN** la persona recarga la página con un filtro puesto
 - **THEN** el filtro se mantiene
 
+### Requirement: Every agent has a goal
+Cada puesto MUST tener un objetivo escrito por su agente, como «Resolver todas las issues» o «Llegar al MVP». El tablero MUST mostrarlo junto al agente con una barra de avance: lo hecho sobre el total que el agente reporta.
+
+#### Scenario: Progress toward the goal
+- **WHEN** un agente con el objetivo «Resolver todas las issues» reporta 12 de 30
+- **THEN** su fila muestra el objetivo, «12 de 30» y la barra al 40 %
+
+#### Scenario: Start without a goal
+- **WHEN** una sesión toma un puesto nuevo sin decir su objetivo
+- **THEN** el servidor la rechaza y la terminal muestra cómo agregarlo
+
+#### Scenario: Next session keeps the goal
+- **WHEN** otra sesión retoma un puesto sin decir un objetivo
+- **THEN** el puesto conserva el que tenía
+
+#### Scenario: Not measured yet
+- **WHEN** un agente todavía no sabe cuánto trabajo hay y reporta un total de cero
+- **THEN** su fila muestra el objetivo y «Sin medir todavía», sin barra
+
 ### Requirement: Header with the state of the work
-La cabecera MUST mostrar la última actualización, la hora exacta del próximo reporte, los contadores (en marcha, por hacer, terminadas y decisiones sin responder) y la barra de avance: la suma de lo hecho sobre la suma del total de los puestos visibles. Sin total, no hay barra.
+La cabecera MUST mostrar la última actualización, la hora exacta del próximo reporte y los contadores (en marcha, por hacer, terminadas y decisiones sin responder). Cada proyecto MUST mostrar sus contadores y su barra de avance: la suma de lo hecho sobre la suma del total de sus puestos visibles. Sin total, no hay barra.
 
 #### Scenario: Progress does not go back
 - **WHEN** se limpian tarjetas terminadas
@@ -58,7 +81,7 @@ Las tarjetas MUST repartirse en «En marcha», «Por hacer» y «Terminado», y 
 - **THEN** la tarjeta se muestra sin espacios ni etiquetas vacías
 
 ### Requirement: Mark as read
-La persona MUST poder marcar una tarjeta o todas como leídas, y deshacerlo. Al leerla, una tarjeta terminada, o que el último reporte ya no trae, MUST salir de la vista; una en marcha o por hacer MUST quedar atenuada en su columna y, si era importante, salir del bloque destacado. «Marcar todo como leído» afecta solo a tarjetas.
+La persona MUST poder marcar una tarjeta o todas como leídas, y deshacerlo. Al leerla, una tarjeta terminada, o que el último reporte ya no trae, MUST salir de la vista; una en marcha o por hacer MUST quedar atenuada en su columna y, si era importante, salir del bloque destacado. «Marcar todo como leído» afecta solo a tarjetas y MUST estar también en cada proyecto, donde marca solo las suyas.
 
 #### Scenario: Mark all with a filter
 - **WHEN** la persona filtra por un proyecto y toca «Marcar todo como leído»
@@ -69,7 +92,7 @@ La persona MUST poder marcar una tarjeta o todas como leídas, y deshacerlo. Al 
 - **THEN** vuelve a figurar como no leída
 
 ### Requirement: Highlighted block
-El tablero MUST mostrar arriba lo importante sin leer y las decisiones sin responder, con lo urgente primero.
+El tablero MUST mostrar arriba lo importante sin leer y las decisiones sin responder, separado por proyecto y con lo urgente primero.
 
 #### Scenario: Nothing pending
 - **WHEN** no hay nada importante sin leer ni decisiones sin responder
