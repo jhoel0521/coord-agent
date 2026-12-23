@@ -1,6 +1,6 @@
 # Tasks
 
-Siete agentes escriben y uno coordina, integra y despliega. La marca (8.5) ya está hecha. El grupo 1 deja la base, que se guarda en un commit antes de seguir; la tarea 8.1 empieza al mismo tiempo. Después los grupos 2 a 8 corren en paralelo: cada agente toca solo los archivos que nombra su grupo y corre solo sus pruebas. Los archivos que solo nombra el grupo 1 los cambia después quien coordina, a pedido.
+Ocho agentes escriben y uno coordina, integra y despliega. La marca (8.5) ya está hecha. El grupo 1 deja la base, que se guarda en un commit antes de seguir; la tarea 8.1 empieza al mismo tiempo. Después los grupos 2 a 8 corren en paralelo: cada agente toca solo los archivos que nombra su grupo y corre solo sus pruebas. Los archivos que solo nombra el grupo 1 los cambia después quien coordina, a pedido.
 
 Compilar, correr `pnpm build` o abrir el navegador se hace por turnos, para no repetir el cuelgue: el agente pide turno a quien coordina y avisa al terminar. Si algo falla por un archivo ajeno, avisa y no lo toca.
 
@@ -13,7 +13,7 @@ Archivos de 1.1: `api/{database,routes,bootstrap,config}/`, `api/app/{Models,Pro
 - [x] 1.1 API (agente 1): llevar el borrador a credenciales, solicitudes de login, puestos y sesiones, y declarar rutas, accesos y puntos de unión, con todas las columnas del contrato (también `machine_id`, `sub` y `example`), un contador de lecturas bajas por reserva, sin `unique` en el nombre de la PC, con PHP ^8.4, los valores de la decisión 6 en `config/` y sin el usuario de ejemplo del sembrador; verificar que `php artisan migrate:fresh` termina sin error y que `php artisan route:list` muestra cada ruta del contrato
 - [x] 1.2 Web (agente 3): `web/src/lib/{types,api}.ts`, colores y tipografías, `typescript` ^6 y `App` con el lugar de cada pantalla; verificar que `pnpm build` termina sin error
 - [x] 1.3 Programa (agente 5): comandos, módulos y firmas de `cli/src/`, y una skill provisional que `coord` incluye al compilar; verificar que `cargo check` termina sin error
-- [ ] 1.4 Servidor (coordinador): apenas estén el commit base y la 8.1, publicar la rama `release` y desplegar el esqueleto en Coolify, sin frenar a los demás grupos; verificar que responde por HTTPS y que la API escribe en el volumen
+- [x] 1.4 Servidor (coordinador): apenas estén el commit base y la 8.1, publicar la rama `release` y desplegar el esqueleto en Coolify, sin frenar a los demás grupos; verificar que responde por HTTPS y que la API escribe en el volumen
 
 ## 2. API: identidad, tablero y decisiones (agente 1)
 
@@ -30,10 +30,10 @@ Archivos: `api/app/Coord/{Clock,Leases,Settings,Notifier}.php`, `api/app/Http/Co
 
 Del borrador sirven el reparto de cupo y cola de `Leases`, `Settings` y casi todo `Clock`. Se corrige: `Clock::late` tolera 10 minutos antes de la hora y son 2, `mustDie` corta con una sola lectura, `max_heavy` sobra y falta el 422 de lo que nunca cabría. `Clock::next` sigue sin tolerancia (a las 14:29 da 14:30): los 2 minutos los suma solo `/report`.
 
-- [ ] 3.1 Horario; verificar con pruebas a las 14:05, 14:29, 14:30, 21:45, 21:59, 22:00, 22:10, 07:20, 07:59 y 08:00, y en modo viaje
-- [ ] 3.2 Reservas, cola, vencimiento y corte por falta de RAM; verificar con una prueba por escenario de `resource-leases` que decide el servidor, de la tarjeta de una prueba cortada y de que otra PC no puede latir ni liberar una reserva ajena
-- [ ] 3.3 Comprobar la carrera: dos procesos piden a la vez una prueba pesada sobre el mismo archivo SQLite; verificar en 20 repeticiones que siempre corre una sola
-- [ ] 3.4 Avisos push con resumen al volver; verificar con pruebas de aviso agrupado, silencio nocturno, resumen de las 08:00 y suscripción vencida que se borra
+- [x] 3.1 Horario; verificar con pruebas a las 14:05, 14:29, 14:30, 21:45, 21:59, 22:00, 22:10, 07:20, 07:59 y 08:00, y en modo viaje
+- [x] 3.2 Reservas, cola, vencimiento y corte por falta de RAM; verificar con una prueba por escenario de `resource-leases` que decide el servidor, de la tarjeta de una prueba cortada y de que otra PC no puede latir ni liberar una reserva ajena
+- [x] 3.3 Comprobar la carrera: dos procesos piden a la vez una prueba pesada sobre el mismo archivo SQLite; verificar en 20 repeticiones que siempre corre una sola
+- [x] 3.4 Avisos push con resumen al volver; verificar con pruebas de aviso agrupado, silencio nocturno, resumen de las 08:00 y suscripción vencida que se borra
 
 ## 4. Web: tablero (agente 3)
 
@@ -42,6 +42,8 @@ Archivos: `web/astro.config.mjs`, `web/src/pages/`, `web/src/app/{App,Login,Head
 - [ ] 4.1 Entrada, cabecera, filtros en la dirección y consulta cada 5 segundos; verificar en el navegador con datos de ejemplo que recargar conserva el filtro
 - [ ] 4.2 Bloque destacado y una sección por proyecto con su avance, sus agentes con objetivo y barra, y sus columnas; tarjetas, Leído, deshacer y Marcar todo; verificar con dos proyectos en el navegador a 360 px y a 1440 px, en claro y en oscuro
 - [ ] 4.3 PCs con RAM libre y reservada, pruebas en marcha y cola con su motivo; verificar con una PC con sensor, una sin sensor y una sin señales
+
+- [ ] 4.4 Diseño con Impeccable (agente 8), en los componentes comunes, la entrada y después todas las pantallas; verificar cada punto de «Acceptance» en `DESIGN.md` con capturas, medidas de los bordes y las órdenes `detect`, `critique` y `audit`
 
 ## 5. Web: decisiones, ajustes, aprobación y avisos (agente 4)
 

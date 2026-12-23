@@ -206,7 +206,7 @@ JSON en ambos sentidos. Fechas en ISO 8601 UTC. Errores: `{ "message": "…" }` 
 | `PUT /api/ui/settings` | `mode: auto\|away\|available, quiet_from, quiet_to` |
 | `PATCH /api/ui/hosts/{id}` | `margin_mb, max_temp` |
 | `DELETE /api/ui/credentials/{id}`, `/stations/{id}`, `/leases/{id}` | Revoca, quita un puesto o libera una reserva. Una PC sin credenciales ni puestos sale del tablero |
-| `POST /api/ui/push`, `DELETE /api/ui/push`, `POST /api/ui/push/test` | Activa (`endpoint, keys`), desactiva (`endpoint`) y prueba los avisos |
+| `POST /api/ui/push`, `DELETE /api/ui/push`, `POST /api/ui/push/test` | Activa (`endpoint, keys`), desactiva y prueba (`endpoint`) los avisos de un dispositivo |
 
 `GET /api/ui/board` devuelve:
 
