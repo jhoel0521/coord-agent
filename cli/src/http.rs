@@ -1,6 +1,7 @@
 //! Pedidos a la API del tablero.
 
 use std::fmt;
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -59,7 +60,7 @@ pub fn post_to(base: &str, path: &str, json: &Value) -> Result<(u16, Value), Fai
 }
 
 /// Convierte los 4xx en `Rejected`.
-fn accepted((status, body): (u16, Value)) -> Result<Value, Failure> {
+pub(crate) fn accepted((status, body): (u16, Value)) -> Result<Value, Failure> {
     if status < 300 {
         return Ok(body);
     }
@@ -86,27 +87,44 @@ fn is_local(url: &str) -> bool {
 }
 
 fn credential() -> Result<(String, String), Failure> {
-    let missing = || Failure::Rejected {
-        status: 401,
-        message: "Esta PC no está conectada. Corra: coord login <dirección del tablero>".into(),
-    };
-    let config = config::load().map_err(|e| Failure::Rejected {
-        status: 401,
-        message: format!("{e:#}"),
-    })?;
+    let home = config::dir().map_err(not_connected_because)?;
+    credential_in(&home, identity::tool().as_deref())
+}
+
+fn not_connected_because(error: anyhow::Error) -> Failure {
+    Failure::Rejected { status: 401, message: format!("{error:#}") }
+}
+
+/// Dirección y credencial guardadas para la herramienta.
+pub(crate) fn credential_in(home: &Path, tool: Option<&str>) -> Result<(String, String), Failure> {
+    let config = config::load_in(home).map_err(not_connected_because)?;
     // Si el entorno no dice la herramienta y hay una sola conectada, es esa.
-    let token = match identity::tool() {
-        Some(tool) => config.credentials.get(&tool),
+    let token = match tool {
+        Some(tool) => config.credentials.get(tool),
         None if config.credentials.len() == 1 => config.credentials.values().next(),
         None => None,
     };
     match (&config.url, token) {
         (Some(url), Some(token)) => Ok((url.clone(), token.clone())),
-        _ => Err(missing()),
+        _ => Err(Failure::Rejected {
+            status: 401,
+            message: "Esta PC no está conectada. Corra: coord login <dirección del tablero>".into(),
+        }),
     }
 }
 
-fn send(
+/// `post_status` o `get` (sin `json`) con la credencial guardada en `home`.
+pub(crate) fn authorized(
+    home: &Path,
+    tool: Option<&str>,
+    path: &str,
+    json: Option<&Value>,
+) -> Result<(u16, Value), Failure> {
+    let (base, token) = credential_in(home, tool)?;
+    send(&base, path, Some(&token), json, TIMEOUT)
+}
+
+pub(crate) fn send(
     base: &str,
     path: &str,
     token: Option<&str>,
@@ -167,7 +185,7 @@ fn send(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::thread;
@@ -176,36 +194,55 @@ mod tests {
 
     use super::*;
 
+    /// Servidor falso: contesta en orden y anota cada pedido (cabeceras y cuerpo).
+    pub(crate) fn fake(responses: &[(u16, &str)]) -> (String, thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let responses: Vec<(u16, String)> =
+            responses.iter().map(|(s, b)| (*s, b.to_string())).collect();
+        let handle = thread::spawn(move || {
+            responses
+                .into_iter()
+                .map(|(status, body)| serve(&listener, &format!("{status} X"), &body))
+                .collect()
+        });
+        (url, handle)
+    }
+
     /// Atiende un solo pedido; devuelve la dirección y lo que llegó.
     fn server(status: &str, body: &str) -> (String, thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
+        let body = body.to_string();
+        let status = status.to_string();
+        let handle = thread::spawn(move || serve(&listener, &status, &body));
+        (url, handle)
+    }
+
+    fn serve(listener: &TcpListener, status: &str, body: &str) -> String {
         let response = format!(
             "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
-        let handle = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let (mut head, mut length) = (String::new(), 0);
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                let line = line.to_ascii_lowercase();
-                if let Some(value) = line.strip_prefix("content-length:") {
-                    length = value.trim().parse().unwrap();
-                }
-                if line.trim().is_empty() {
-                    break;
-                }
-                head.push_str(&line);
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let (mut head, mut length) = (String::new(), 0);
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let line = line.to_ascii_lowercase();
+            if let Some(value) = line.strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
             }
-            let mut sent = vec![0; length];
-            reader.read_exact(&mut sent).unwrap();
-            stream.write_all(response.as_bytes()).unwrap();
-            head + &String::from_utf8(sent).unwrap()
-        });
-        (url, handle)
+            if line.trim().is_empty() {
+                break;
+            }
+            head.push_str(&line);
+        }
+        let mut sent = vec![0; length];
+        reader.read_exact(&mut sent).unwrap();
+        stream.write_all(response.as_bytes()).unwrap();
+        head + &String::from_utf8(sent).unwrap()
     }
 
     fn answer(status: &str, body: &str) -> Result<(u16, Value), Failure> {

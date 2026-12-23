@@ -46,6 +46,11 @@ pub struct Session {
     /// Respuestas mostradas: id de la decisión y su `answered_at`.
     #[serde(default)]
     pub answers: BTreeMap<String, String>,
+    /// Lo que se mandó en `start`, para repetirlo si la sesión se reinicia.
+    #[serde(default)]
+    pub project: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 pub fn dir() -> Result<PathBuf> {
@@ -102,6 +107,15 @@ pub fn save_session_in(dir: &Path, id: &str, session: &Session) -> Result<()> {
     write(&dir.join("sessions"), &file_name(id)?, session)
 }
 
+pub fn delete_session_in(dir: &Path, id: &str) -> Result<()> {
+    match fs::remove_file(dir.join("sessions").join(file_name(id)?)) {
+        Err(e) if e.kind() != ErrorKind::NotFound => {
+            Err(e).context("No se pudo borrar una sesión anterior")
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Omite los archivos dañados: uno malo no debe frenar a las demás sesiones.
 pub fn sessions_in(dir: &Path) -> Result<Vec<(String, Session)>> {
     let entries = match fs::read_dir(dir.join("sessions")) {
@@ -156,8 +170,15 @@ fn write<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<()> {
         .with_context(|| format!("No se pudo escribir en {}", dir.display()))?;
     file.write_all(&serde_json::to_vec_pretty(value)?)?;
     drop(file);
-    fs::rename(&temp, dir.join(name)).with_context(|| format!("No se pudo guardar {name}"))?;
-    Ok(())
+    // En Windows el reemplazo puede fallar un instante si otro agente está leyendo.
+    let target = dir.join(name);
+    for _ in 0..20 {
+        if fs::rename(&temp, &target).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    fs::rename(&temp, &target).with_context(|| format!("No se pudo guardar {name}"))
 }
 
 fn private_dir(dir: &Path) -> Result<()> {
@@ -185,6 +206,8 @@ pub(crate) mod tests {
             pid: Some(10),
             pid_started_at: Some(20),
             answers: BTreeMap::from([("3".into(), "2026-01-01T00:00:00Z".into())]),
+            project: Some("demo-app".into()),
+            model: None,
         }
     }
 
