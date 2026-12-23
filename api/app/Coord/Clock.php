@@ -37,7 +37,7 @@ final class Clock
     {
         $slot = $this->floor($now)->addMinutes(30);
 
-        return $slot->minute === 30 && $this->quiet($slot) ? $slot->addMinutes(30) : $slot;
+        return ($slot->minute === 30 && $this->quiet($slot) ? $slot->addMinutes(30) : $slot)->utc();
     }
 
     public function previous(CarbonImmutable $now): CarbonImmutable
@@ -54,7 +54,7 @@ final class Clock
             return false;
         }
 
-        return $reportedAt < $this->previous($now->subMinutes(6))->subMinutes(10);
+        return $reportedAt < $this->previous($now->subMinutes(6))->subMinutes(2);
     }
 
     private function floor(CarbonImmutable $at): CarbonImmutable
