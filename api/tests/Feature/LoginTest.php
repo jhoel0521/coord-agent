@@ -24,7 +24,7 @@ class LoginTest extends TestCase
 
     private function person(): static
     {
-        return $this->withSession(['person' => AuthenticatePerson::fingerprint()]);
+        return $this->withSession(AuthenticatePerson::open());
     }
 
     private function approve(string $code, bool $approve = true): void
@@ -171,9 +171,10 @@ class LoginTest extends TestCase
         }
         $this->postJson('/api/v1/login', [])->assertStatus(429);
 
-        for ($i = 0; $i < 30; $i++) {
-            $this->poll($login)->assertStatus(202);
+        // Por IP: inventar un código en cada pedido no abre un contador nuevo.
+        for ($i = 0; $i < 60; $i++) {
+            $this->poll($i % 2 ? $login : ['device_code' => "inventado-$i"])->assertStatus($i % 2 ? 202 : 410);
         }
-        $this->poll($login)->assertStatus(429);
+        $this->poll(['device_code' => 'otro-inventado'])->assertStatus(429);
     }
 }

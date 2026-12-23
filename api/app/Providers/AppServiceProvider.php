@@ -16,7 +16,8 @@ class AppServiceProvider extends ServiceProvider
         Date::use(CarbonImmutable::class);
 
         RateLimiter::for('agent-login', fn (Request $r) => Limit::perMinute(10)->by($r->ip()));
-        RateLimiter::for('agent-token', fn (Request $r) => Limit::perMinute(30)
-            ->by(is_string($code = $r->input('device_code')) ? hash('sha256', $code) : $r->ip()));
+        // Por IP: cada código inventado abriría su propio contador. coord consulta 20 veces por minuto,
+        // así entran dos PCs conectándose a la vez desde la misma casa.
+        RateLimiter::for('agent-token', fn (Request $r) => Limit::perMinute(60)->by($r->ip()));
     }
 }

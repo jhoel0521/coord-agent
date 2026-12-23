@@ -22,7 +22,7 @@ class LoginController extends Controller
             'host_name' => 'required|string|max:120',
             'os' => 'required|string|max:120',
             'tool' => 'required|string|max:120',
-            'profile' => 'nullable|string|max:120',
+            'profile' => 'nullable|string|max:2000',
         ]);
         $deviceCode = bin2hex(random_bytes(32));
 

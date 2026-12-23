@@ -13,9 +13,10 @@ class LoginController extends Controller
     public function show(Request $request, string $user_code)
     {
         $login = $this->pending($user_code);
+        // Primero el nombre repetido: es la señal de que puede no ser la PC que parece.
         $pc = match (true) {
+            Host::where('name', $login->host_name)->where('machine_id', '!=', $login->machine_id)->exists() => 'name_taken',
             Host::where('machine_id', $login->machine_id)->exists() => 'known',
-            Host::where('name', $login->host_name)->exists() => 'name_taken',
             default => 'new',
         };
 
