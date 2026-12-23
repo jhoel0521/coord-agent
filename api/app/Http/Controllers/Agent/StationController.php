@@ -20,7 +20,7 @@ class StationController extends Controller
         $data = $request->validate([
             ...Stations::WHO,
             ...Stations::HOST,
-            'project' => 'required|string|max:2000',
+            'project' => 'required|string|max:120',
             'goal' => 'nullable|string|max:120',
             'provider' => 'nullable|string|max:2000',
             'model' => 'nullable|string|max:2000',
@@ -43,6 +43,9 @@ class StationController extends Controller
                     'occupant' => $station->only('session', 'tool', 'seen_at'),
                 ], 409);
             }
+
+            abort_if(! $station->exists && Station::where('host_id', $credential->host_id)->count() >= Stations::MAX_STATIONS, 422,
+                'Esta PC ya tiene '.Stations::MAX_STATIONS.' puestos. Retome una sección que ya exista o pida a la persona que quite en el tablero las que no se usan.');
 
             $goal = $data['goal'] ?? $station->goal;
             abort_if(! $goal, 422, "Falta el objetivo de este puesto. Agréguelo así: coord start --section {$who['section']} --goal \"…\"");
@@ -78,18 +81,18 @@ class StationController extends Controller
             'status' => 'required|in:working,waiting,blocked,idle,done',
             'goal' => 'nullable|string|max:120',
             'note' => 'nullable|string|max:2000',
-            'done' => 'required|integer|min:0',
-            'total' => 'required|integer|min:0',
+            'done' => 'required|integer|min:0|max:1000000000',
+            'total' => 'required|integer|min:0|max:1000000000',
             'cards' => 'present|array|max:12',
             'cards.*.key' => 'required|string|max:2000|distinct',
             'cards.*.col' => 'required|in:doing,todo,done',
             'cards.*.important' => 'sometimes|boolean',
             'cards.*.title' => 'required|string|max:120',
             'cards.*.summary' => 'nullable|string|max:2000',
-            'cards.*.section' => 'nullable|string|max:2000',
-            'cards.*.eta' => 'nullable|string|max:2000',
-            'cards.*.ref' => 'nullable|string|max:2000',
-            'decisions' => 'sometimes|array',
+            'cards.*.section' => 'nullable|string|max:120',
+            'cards.*.eta' => 'nullable|string|max:120',
+            'cards.*.ref' => 'nullable|string|max:500',
+            'decisions' => 'sometimes|array|max:12',
             ...Stations::decisionRules('decisions.*.'),
         ]);
         $newCards = $newDecisions = [];
@@ -156,7 +159,8 @@ class StationController extends Controller
     {
         return Station::where('host_id', $host->id)
             ->orWhere(fn ($q) => $q->whereIn('project', $host->stations()->select('project'))->where('status', '!=', 'done'))
-            ->with(['host', 'cards' => fn ($q) => $q->where('col', 'doing')->where('dropped', false)->orderBy('position')])
+            ->select('host_id', 'id', 'project', 'root', 'section', 'goal', 'tool', 'seen_at')
+            ->with(['host:id,name', 'cards' => fn ($q) => $q->select('station_id', 'title')->where('col', 'doing')->where('dropped', false)->orderBy('position')])
             ->orderBy('project')->orderBy('section')->orderBy('id')->get()
             ->map(fn (Station $s) => [
                 'project' => $s->project,
@@ -209,6 +213,7 @@ class StationController extends Controller
                 $card->delete();
             }
         }
+        Stations::trimDropped($station->host_id);
 
         return $new;
     }

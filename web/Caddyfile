@@ -18,6 +18,10 @@
 	}
 
 	handle /api/* {
+		# Un cuerpo enorme agota la memoria de la API.
+		request_body {
+			max_size 256KB
+		}
 		reverse_proxy api:8080
 	}
 
@@ -32,6 +36,11 @@
 		header Cache-Control no-cache
 		try_files {path} {path}/index.html {path}.html
 		file_server
+	}
+
+	handle_errors 413 {
+		header Content-Type application/json
+		respond `{"message":"Lo que mandó es demasiado grande. Acorte los textos e intente de nuevo."}` 413
 	}
 
 	handle_errors 404 {

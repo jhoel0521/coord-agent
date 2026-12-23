@@ -36,7 +36,7 @@ class DecisionTest extends TestCase
 
     private function person(): static
     {
-        return $this->withSession(['person' => AuthenticatePerson::fingerprint()]);
+        return $this->withSession(AuthenticatePerson::open());
     }
 
     private function question(array $over = []): array

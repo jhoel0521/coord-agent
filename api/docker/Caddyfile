@@ -11,5 +11,9 @@
 
 :8080 {
 	root * /app/public
+	# La API admite 256 KB: esto corta antes de que PHP cargue un pedido enorme.
+	request_body {
+		max_size 1MB
+	}
 	php_server
 }

@@ -17,18 +17,21 @@ class LeaseController extends Controller
 {
     private const HOST_RULES = [
         'host' => 'required|array',
-        'host.os' => 'nullable|string|max:255',
-        'host.ram_total_mb' => 'required|integer|min:1',
-        'host.ram_free_mb' => 'required|integer|min:0',
-        'host.cpu_threads' => 'required|integer|min:1',
-        'host.cpu_pct' => 'nullable|numeric',
-        'host.temp_c' => 'nullable|numeric',
+        'host.os' => 'nullable|string|max:120',
+        'host.ram_total_mb' => 'required|integer|min:1|max:100000000',
+        'host.ram_free_mb' => 'required|integer|min:0|max:100000000',
+        'host.cpu_threads' => 'required|integer|min:1|max:100000',
+        'host.cpu_pct' => 'nullable|numeric|between:0,100',
+        'host.temp_c' => 'nullable|numeric|between:-50,150',
     ];
+
+    /** En marcha y en cola, por PC: el tablero las muestra todas. */
+    private const MAX_ACTIVE = 100;
 
     public function store(Request $request)
     {
         $data = $request->validate([
-            'sub' => 'nullable|string|max:2000',
+            'sub' => 'nullable|string|max:120',
             'label' => 'required|string|max:120',
             'ram_mb' => 'required|integer|min:1|max:100000000',
             'cpu' => 'required|integer|min:1|max:100000',
@@ -46,6 +49,8 @@ class LeaseController extends Controller
             ));
             abort_if($data['cpu'] > $host->cpu_threads, 422,
                 "Esta PC tiene {$host->cpu_threads} hilos de CPU y pide {$data['cpu']}. Pida menos.");
+            abort_if($this->active($host) >= self::MAX_ACTIVE, 422,
+                'Esta PC ya tiene '.self::MAX_ACTIVE.' pruebas en marcha o en cola. Espere a que terminen.');
 
             $ttl = (int) config('coord.queue_seconds');
             $lease = Lease::create([
@@ -70,7 +75,7 @@ class LeaseController extends Controller
 
     public function beat(Request $request, int $id)
     {
-        $data = $request->validate(['used_mb' => 'nullable|integer|min:0', ...self::HOST_RULES]);
+        $data = $request->validate(['used_mb' => 'nullable|integer|min:0|max:100000000', ...self::HOST_RULES]);
 
         return DB::transaction(function () use ($request, $data, $id) {
             $host = $this->updateHost($request, $data['host']);
@@ -78,7 +83,7 @@ class LeaseController extends Controller
             $kill = false;
 
             // Un latido tardío la devuelve al estado que tenía, aunque ya corra otra pesada.
-            if (in_array($lease->status, ['expired', 'lost'], true)) {
+            if (in_array($lease->status, ['expired', 'lost'], true) && $this->active($host) < self::MAX_ACTIVE) {
                 $running = $lease->status === 'expired';
                 $lease->fill([
                     'status' => $running ? 'running' : 'queued',
@@ -107,8 +112,8 @@ class LeaseController extends Controller
     {
         $data = $request->validate([
             'outcome' => 'required|in:finished,killed,cancelled',
-            'exit_code' => 'nullable|integer',
-            'peak_mb' => 'nullable|integer|min:0',
+            'exit_code' => 'nullable|integer|between:-4294967295,4294967295',
+            'peak_mb' => 'nullable|integer|min:0|max:100000000',
         ]);
 
         DB::transaction(function () use ($request, $data, $id) {
@@ -135,12 +140,15 @@ class LeaseController extends Controller
                 Card::updateOrCreate(['station_id' => $lease->station_id, 'key' => "kill-{$lease->id}"], [
                     'col' => 'done',
                     'important' => true,
+                    // No viene de un reporte: cuenta en el tope de las que ya no se reportan.
+                    'dropped' => true,
                     'title' => 'Se cortó una prueba por falta de RAM',
                     'summary' => sprintf(
                         '«%s» había reservado %s GB y llegó a usar %s GB. La PC se quedó casi sin RAM. Revise cuánta RAM pide esa prueba.',
                         $lease->label, Leases::gb($lease->ram_mb), Leases::gb($peak),
                     ),
                 ]);
+                Stations::trimDropped($host->id);
                 // Las demás vuelven a contar de cero: la RAM de la cortada tarda un momento en liberarse.
                 Lease::where('host_id', $host->id)->where('status', 'running')->update(['low_reads' => 0]);
                 Notifier::testKilled($lease);
@@ -150,6 +158,11 @@ class LeaseController extends Controller
         });
 
         return response()->json(['ok' => true]);
+    }
+
+    private function active(Host $host): int
+    {
+        return Lease::where('host_id', $host->id)->whereIn('status', ['queued', 'running'])->count();
     }
 
     private function updateHost(Request $request, array $sample): Host

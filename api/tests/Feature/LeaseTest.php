@@ -415,6 +415,6 @@ class LeaseTest extends TestCase
 
     private function asPerson(): static
     {
-        return $this->withSession(['person' => AuthenticatePerson::fingerprint()])->withoutToken();
+        return $this->withSession(AuthenticatePerson::open())->withoutToken();
     }
 }

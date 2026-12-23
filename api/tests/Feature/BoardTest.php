@@ -18,7 +18,7 @@ class BoardTest extends TestCase
 
     private function person(): static
     {
-        return $this->withSession(['person' => AuthenticatePerson::fingerprint()]);
+        return $this->withSession(AuthenticatePerson::open());
     }
 
     private function login(string $password = 'clave-de-prueba', string $user = 'persona', string $ip = '203.0.113.8')
