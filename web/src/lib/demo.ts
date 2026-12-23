@@ -39,6 +39,16 @@ const board: Board = {
       status: 'blocked', note: 'Falta que usted elija el formato' }),
     station({ id: 4, host_id: 3, project: 'demo-tienda', section: 'pruebas', goal: 'Cubrir los pagos con pruebas',
       status: 'done', done: 10, total: 10, reported_at: ago(190) }),
+    station({ id: 5, host_id: 1, project: 'demo-app', section: 'pruebas-e2e', tool: 'opencode', provider: null,
+      model: null, profile: 'trabajo', done: 41, total: 45, status: 'waiting',
+      goal: 'Que todas las pruebas de punta a punta pasen en Windows y en Linux sin reintentos, incluidas las de pagos y facturas',
+      note: 'Esperando turno: hay otra prueba pesada en marcha en esta PC y la mía necesita cuatro gigas de memoria' }),
+    station({ id: 6, host_id: 1, project: 'demo-web', section: 'sitio', goal: 'Publicar la página de inicio', done: 7,
+      total: 9 }),
+    station({ id: 7, host_id: 2, project: 'demo-web', section: 'textos', tool: 'gemini', provider: 'google',
+      model: null, goal: 'Revisar todos los textos', status: 'idle', done: 0, total: 0, reported_at: ago(95) }),
+    station({ id: 8, host_id: 2, project: 'demo-tienda', section: 'pagos', goal: 'Conectar el cobro con tarjeta',
+      done: 1, total: 6, branch: 'cobro-con-tarjeta' }),
   ],
   cards: [
     card({ id: 1, station_id: 1, col: 'doing', title: 'Corregir el cálculo de impuestos',
@@ -50,6 +60,14 @@ const board: Board = {
     card({ id: 5, station_id: 2, col: 'todo', title: 'Modo oscuro', read_at: ago(30) }),
     card({ id: 6, station_id: 3, col: 'todo', title: 'Guía de instalación' }),
     card({ id: 7, station_id: 4, col: 'done', title: 'Pruebas de reembolso', ref: 'PR 22' }),
+    card({ id: 8, station_id: 5, col: 'doing', eta: '2 h',
+      title: 'Arreglar la prueba de inicio de sesión que falla una de cada cinco veces cuando la base tarda en responder',
+      summary: 'La prueba espera un tiempo fijo en vez de esperar a que aparezca el botón. Se va a cambiar en las once pruebas que hacen lo mismo y se va a medir cuántas veces fallan antes y después del cambio, para estar seguros de que era eso.' }),
+    card({ id: 9, station_id: 5, col: 'done', title: 'Quitar los reintentos automáticos' }),
+    card({ id: 10, station_id: 6, col: 'doing', title: 'Formulario de contacto' }),
+    card({ id: 11, station_id: 6, col: 'done', title: 'Elegir las tipografías' }),
+    card({ id: 12, station_id: 8, col: 'todo', important: true, title: 'Falta la clave del proveedor de cobros',
+      summary: 'Cárguela en las variables del servidor. Mientras tanto sigo con datos de prueba.' }),
   ],
   decisions: [
     decision({ id: 1, station_id: 3, urgent: true, question: '¿En qué formato dejo la documentación?',
@@ -77,10 +95,19 @@ const board: Board = {
   leases: [
     lease({ id: 1, host_id: 1, station_id: 1, label: 'php artisan test', status: 'running', used_mb: 2650,
       peak_mb: 3100, started_at: ago(7) }),
-    lease({ id: 2, host_id: 1, station_id: 3, sub: 'e2e-login', label: 'pnpm test:e2e', status: 'queued',
+    lease({ id: 2, host_id: 1, station_id: 5, sub: 'e2e-login', label: 'pnpm test:e2e', status: 'queued',
       position: 1, reason: 'Hay otra prueba pesada en marcha: php artisan test' }),
+    lease({ id: 3, host_id: 1, station_id: 6, label: 'pnpm build', status: 'running', ram_mb: 2048, cpu: 2,
+      heavy: false, used_mb: 900, started_at: ago(2) }),
+    lease({ id: 4, host_id: 2, station_id: 8, label: 'cargo test', status: 'killed', ended_at: ago(40),
+      reason: 'La PC se quedó sin RAM' }),
   ],
 };
+
+// ?demo=vacio: el tablero del primer día.
+const empty = (): Board => ({
+  ...board, updated_at: null, stations: [], cards: [], decisions: [], hosts: [], leases: [],
+});
 
 let loggedIn = true;
 
@@ -101,7 +128,10 @@ export async function demoRequest(method: string, path: string, body?: unknown):
   if (route === 'GET session') return { logged_in: loggedIn };
   if (route === 'POST login') loggedIn = true;
   if (route === 'POST logout') loggedIn = false;
-  if (route === 'GET board') return structuredClone({ ...board, now: ago(0) });
+  if (route === 'GET board') {
+    const shown = new URLSearchParams(location.search).get('demo') === 'vacio' ? empty() : board;
+    return structuredClone({ ...shown, now: ago(0) });
+  }
   if (route === 'GET logins') return loginRequest(decodeURIComponent(id ?? ''));
 
   if (route === 'POST cards') {
