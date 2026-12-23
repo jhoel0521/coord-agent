@@ -13,6 +13,10 @@ Conecta a cada agente con el tablero sin que nadie copie claves, y distingue qui
 - **WHEN** un agente corre `coord login` y la persona aprueba el código desde el navegador o el celular
 - **THEN** la terminal confirma la conexión sin que nadie haya escrito ni copiado una clave
 
+#### Scenario: Agent runs the login
+- **WHEN** un agente corre `coord login` en segundo plano
+- **THEN** el enlace y el código están en la salida antes de la aprobación, para que el agente se los pase a la persona
+
 #### Scenario: Rejected login
 - **WHEN** la persona rechaza el código
 - **THEN** la terminal lo dice, termina con error y no guarda ninguna credencial
@@ -68,6 +72,10 @@ Un puesto MUST admitir una sola sesión viva. Otra sesión MUST ser rechazada mi
 #### Scenario: Previous session closed
 - **WHEN** la sesión anterior del puesto ya se cerró
 - **THEN** la nueva toma el puesto con sus tarjetas y las respuestas que faltaba aplicar
+
+#### Scenario: Session restarted in the same process
+- **WHEN** la herramienta reinicia la sesión sin cerrarse y su identificador cambia
+- **THEN** sigue en su puesto y no se bloquea a sí misma
 
 #### Scenario: Displaced session
 - **WHEN** una sesión que perdió su puesto intenta reportar

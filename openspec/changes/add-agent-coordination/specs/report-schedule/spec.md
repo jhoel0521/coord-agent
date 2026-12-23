@@ -17,6 +17,10 @@ El próximo reporte MUST caer siempre a las :00 o a las :30, en la zona horaria 
 - **WHEN** son las 14:30 en punto
 - **THEN** el próximo reporte es a las 15:00
 
+#### Scenario: Agent wakes up early
+- **WHEN** un agente manda a las 14:29 el reporte de las 14:30
+- **THEN** la respuesta le dice que el próximo es a las 15:00
+
 ### Requirement: Slower while the person is away
 Durante la ventana no disponible, de 22:00 a 08:00 si la persona no la cambia, los reportes MUST ser solo a las :00.
 

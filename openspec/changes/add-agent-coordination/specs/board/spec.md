@@ -18,7 +18,7 @@ El tablero MUST pedir usuario y contraseña, y MUST frenar los intentos repetido
 - **THEN** el servidor lo rechaza
 
 ### Requirement: One filterable view
-El tablero MUST mostrar todos los puestos en una sola vista con el mismo formato, y MUST poder filtrarla por proyecto, agente y PC.
+El tablero MUST mostrar todos los puestos en una sola vista con el mismo formato, y MUST poder filtrarla por proyecto, agente y PC. Cada agente MUST nombrarse por su sección y su herramienta.
 
 #### Scenario: Filter by project
 - **WHEN** la persona elige un proyecto

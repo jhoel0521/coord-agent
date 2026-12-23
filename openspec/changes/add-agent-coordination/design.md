@@ -55,6 +55,8 @@ $ coord login https://tablero.example
   Esperando su aprobación… listo: Claude Code quedó conectado en esta PC.
 ```
 
+`coord` abre el navegador y escribe el enlace y el código antes de esperar. Un agente lo corre en segundo plano, le pasa el enlace y el código a la persona, y solo lo corre si `coord status` dice que la PC no está conectada: en primer plano no vería el código hasta que el comando termine.
+
 La terminal pide un código, la persona lo aprueba con su sesión y la terminal, que consulta cada 3 segundos, recibe la credencial una sola vez. Se aprueba **una vez por PC y herramienta**: pedir aprobación por cada sesión dejaría a los agentes detenidos cada vez que la persona no está. Alternativa descartada: un token que se copia, porque termina en el historial y en las conversaciones de los agentes.
 
 ### 3. Cuatro niveles de identidad
@@ -70,7 +72,7 @@ El puesto es el dueño de las tarjetas, las decisiones y las reservas. Herramien
 
 - **Carpeta principal**: la que contiene el `git-common-dir`, así todos los worktrees de una copia comparten carpeta y dos copias no. Sin git, la carpeta actual.
 - **Proyecto**: el nombre del remoto `origin`, o el de la carpeta. Se puede cambiar con `--project`.
-- **Sesión viva**: el puesto incluye la PC, así que `coord` lo comprueba ahí mismo mirando si el proceso de la otra sesión sigue abierto, con su hora de inicio por si el número se reutilizó. Si se cerró, la nueva toma el puesto sin preguntar. Sin ese dato, está viva si dio señales en los últimos 75 minutos.
+- **Sesión viva**: el puesto incluye la PC, así que `coord` lo comprueba ahí mismo mirando si el proceso de la otra sesión sigue abierto, con su hora de inicio por si el número se reutilizó. Si se cerró, la nueva toma el puesto sin preguntar. Si el proceso es el mismo, el puesto es suyo aunque el identificador de la sesión haya cambiado. Sin ese dato, está viva si dio señales en los últimos 75 minutos.
 - El servidor rechaza con 409 todo lo que mande una sesión que ya no ocupa el puesto.
 
 ### 4. El maestro reporta; los subagentes solo reservan
@@ -90,7 +92,7 @@ Nada en la base ni en la API es propio de Claude. Lo que cambia por herramienta 
 
 ### 6. SQLite en un volumen, sin procesos de fondo
 
-Un contenedor con SQLite (`WAL`, `busy_timeout` de 5 s y transacciones `IMMEDIATE`, porque en SQLite `lockForUpdate` no hace nada). Lo vencido se limpia al atender cualquier pedido. Son decenas de agentes, no miles; con PostgreSQL habría otro contenedor y otra copia que cuidar.
+Un contenedor con SQLite (`WAL`, `busy_timeout` de 5 s y transacciones `IMMEDIATE`, porque en SQLite `lockForUpdate` no hace nada). Lo vencido se limpia al atender cualquier pedido. La sesión de la persona va en una cookie cifrada y la caché en archivos, así que no hay tablas para eso. Son decenas de agentes, no miles; con PostgreSQL habría otro contenedor y otra copia que cuidar.
 
 ### 7. Reservas con vencimiento
 
@@ -100,7 +102,7 @@ Un contenedor con SQLite (`WAL`, `busy_timeout` de 5 s y transacciones `IMMEDIAT
   - `libre medida − Σ max(0, reservado − usado)` de las que están en marcha;
   - `total − Σ reservado` de las que están en marcha.
 - No empieza si la suma de CPU pasa los hilos, si la temperatura llega al límite o, siendo pesada, con la CPU al 90 % o más.
-- **Candado local** del sistema operativo para las pesadas: aunque el servidor falle, no corren dos en la misma PC.
+- **Candado local** del sistema operativo para las pesadas, y para todas cuando el servidor no responde.
 - **Procesos atados**: en Windows, `coord` se mete en un Job Object que termina a sus hijos cuando `coord` termina; en Linux y macOS, un grupo de procesos.
 - **PC sin RAM** (menos de 1024 MB en dos lecturas seguidas): el servidor elige a la que más se pasó de su reserva y solo esa se corta. Si el servidor no contesta en 2 s, se corta la que excedió la suya.
 
@@ -110,7 +112,26 @@ Cada reporte manda todas las tarjetas del puesto y reemplaza las anteriores. Rep
 
 ### 9. Rust se compila en GitHub Actions
 
-Compilarlo en el servidor pondría en riesgo a las otras aplicaciones. Actions publica los binarios de Windows y Linux en una versión de GitHub. El instalador descarga `coord` a `~/.coord/bin`, y `coord skill install` copia la skill que lleva adentro, así las dos tienen siempre la misma versión.
+Compilarlo en el servidor pondría en riesgo a las otras aplicaciones. Actions publica los binarios de Windows y Linux en una versión de GitHub. El instalador descarga `coord` a `~/.coord/bin`, y `coord skill install` copia la skill que lleva adentro, así las dos tienen siempre la misma versión. La copia a `~/.claude`, a cada `~/.claude-*` y a `~/.agents` si existen, y crea `skills/` donde falte. La primera PC usa el binario compilado en ella, sin esperar a Actions.
+
+### 10. El reloj de cada agente
+
+El servidor no despierta a nadie. En Claude Code, la skill programa avisos de una sola vez para las próximas :00 y :30 hasta tener ocho por delante, y repone los que falten en cada reporte; es la receta que ya funciona en el tablero actual. Los avisos que se repiten llegan hasta 15 minutos tarde, y los de una vez, hasta 90 segundos antes. Por eso un reporte hasta 2 minutos antes de la hora cuenta como el de esa hora.
+
+### 11. Despliegue detrás de otro proxy
+
+- Coolify pone el HTTPS y enruta el dominio a `web`. Caddy escucha en `:80` sin dominio y confía en las redes privadas; si no, cambiaría `X-Forwarded-Proto` a `http` y se perdería la IP que usa el límite de intentos.
+- La API confía en su proxy, y `verify_url` sale de `APP_URL`, no del pedido.
+- La API corre con FrankenPHP, no con el servidor de desarrollo de Laravel.
+- `APP_KEY` y las claves de los avisos se generan una vez y viven en el volumen: si cambiaran en cada despliegue, se cerrarían las sesiones y se perderían los avisos activados. El usuario de PHP debe poder escribir en el volumen.
+
+### 12. Puntos de unión entre grupos
+
+Los deja escritos el grupo 1, con respuestas vacías, para que nadie espere a nadie:
+
+- **API**: `App\Coord\Stations::resolve(Request): Station` valida `who` y responde 404 o 409. `App\Coord\Notifier` tiene `decisionCreated`, `importantCard`, `testKilled` y `personIsBack`: los llaman los grupos 2 y 3 y los implementa el 3.
+- **Web**: `App` monta `Decisions({ board, filter })` y `Settings({ board, open, onClose })`; la página `/activar` monta `Activate({ code })`.
+- **Programa**: `identity::current() -> Result<Who>`, `http::post(ruta, json) -> Result<Value, Failure>` con `Failure::{Offline, Rejected { status, message }}`, `machine::sample() -> Machine` y `run::run(args) -> i32`.
 
 ## Contrato de la API
 
@@ -124,15 +145,16 @@ JSON en ambos sentidos. Fechas en ISO 8601 UTC. Errores: `{ "message": "…" }` 
 | `POST /api/v1/login/token` (sin credencial) | `device_code` | 200 `token, host, tool`; 202 pendiente; 403 rechazado; 410 vencido o ya entregado |
 | `POST /api/v1/start` | `who, project, provider?, model?, profile?, branch?, take` | 200 `station, next_report_at, human, answers`; 409 `message, occupant: { session, tool, seen_at }` |
 | `POST /api/v1/report` | `who, status, note?, done, total, cards[], decisions[]?` | 200 `next_report_at, human, answers, unread_important` |
-| `POST /api/v1/decisions` | `who, key, question, context?, options[], urgent` | 201 `id, status` |
+| `POST /api/v1/decisions` | `who, key, question, context?, example?, options[], urgent` | 201 `id, status` |
 | `POST /api/v1/answers` | `who` | 200 `answers` |
 | `POST /api/v1/decisions/{id}/applied` | `who, result` | 200 |
 | `POST /api/v1/leases` | `who, sub?, label, ram_mb, cpu, host` | 201 `id, status, reason, position`; 422 si nunca cabría |
 | `POST /api/v1/leases/{id}/beat` | `used_mb, host` | 200 `status, reason, position, kill` |
 | `POST /api/v1/leases/{id}/end` | `outcome, exit_code?, peak_mb?` | 200 |
-| `GET /api/v1/status` | — | 200 `now, next_report_at, human, host, leases` |
+| `GET /api/v1/status` | — | 200 `now, next_report_at, human, host, leases, stations` |
 
 - `human`: `{ available, mode }`. `answers[]`: `{ id, key, question, answer, answered_at }`.
+- `stations[]` de `/status`: los de esa PC, `{ project, root, section, tool, session, seen_at }`, para saber qué secciones existen y cuál retomar.
 - `status`: `working`, `waiting`, `blocked`, `idle` o `done`.
 - `cards[]` (hasta 12): `{ key, col: doing|todo|done, important, title, summary?, section?, eta?, ref? }`.
 - `options[]` (hasta 6): `{ label, detail?, recommended }`.
@@ -164,7 +186,7 @@ JSON en ambos sentidos. Fechas en ISO 8601 UTC. Errores: `{ "message": "…" }` 
   stations: [{ id, host_id, project, root, section, tool, provider, model, profile, branch,
                status, note, done, total, reported_at, late }],
   cards: [{ id, station_id, col, important, title, summary, section, eta, ref, read_at, updated_at }],
-  decisions: [{ id, station_id, question, context, options, urgent, answer, answered_at,
+  decisions: [{ id, station_id, question, context, example, options, urgent, answer, answered_at,
                 result, applied_at, created_at }],
   hosts: [{ id, name, os, ram_total_mb, ram_free_mb, cpu_threads, cpu_pct, temp_c,
             margin_mb, max_temp, seen_at, credentials: [{ id, tool, last_used_at }] }],
@@ -185,8 +207,8 @@ Estados de una reserva: `queued`, `running`, `finished`, `killed`, `cancelled`, 
 | `coord ask [archivo.json]` | Deja una decisión |
 | `coord answers` y `coord applied <id> "Queda así: …"` | Lee las respuestas y registra qué se hizo |
 | `coord run --ram 4G [--cpu 4] [--sub …] [--label …] [--wait 30m] -- <comando>` | Reserva, corre y libera |
-| `coord status` | Hora del próximo reporte, la PC y la cola |
-| `coord skill install` | Copia la skill a las carpetas de skills que existan |
+| `coord status` | Si está conectada, hora del próximo reporte, puestos de la PC, RAM y cola |
+| `coord skill install` | Copia la skill a las carpetas de los agentes |
 
 Termina con el código del comando; con 75 si no hubo cupo dentro de `--wait`; con 137 si `coord` cortó la prueba.
 
