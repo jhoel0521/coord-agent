@@ -175,6 +175,10 @@ export interface PushUnsubscribeInput {
   endpoint: string;
 }
 
+export interface PushTestInput {
+  endpoint: string;
+}
+
 // Filtro del tablero (no viaja a la API)
 
 export interface Filter {

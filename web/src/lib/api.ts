@@ -1,7 +1,7 @@
 import { MutationCache, QueryCache, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AnswerInput, Board, CardsReadInput, HostInput, LoginInput, LoginRequest,
-  PushSubscribeInput, PushUnsubscribeInput, ResolveLoginInput, Session, SettingsInput,
+  PushSubscribeInput, PushTestInput, PushUnsubscribeInput, ResolveLoginInput, Session, SettingsInput,
 } from './types';
 
 export class ApiError extends Error {
@@ -180,5 +180,5 @@ export function usePushUnsubscribe() {
 }
 
 export function usePushTest() {
-  return useMutation({ mutationFn: () => request('POST', '/push/test') });
+  return useMutation({ mutationFn: (input: PushTestInput) => request('POST', '/push/test', input) });
 }
