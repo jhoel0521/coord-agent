@@ -1,0 +1,137 @@
+# coord-agent
+
+[English](README.md)
+
+## Qué es
+
+Un solo tablero donde sus agentes de IA reportan avances y le piden decisiones, y donde se turnan la RAM y la CPU de cada PC. Para una persona que tiene varios agentes en varios proyectos y PCs.
+
+## Cómo se ve
+
+![Tablero](docs/board.png)
+
+## Cómo funciona
+
+- `api/` (Laravel, SQLite) y `web/` (Astro, React) corren en su servidor con un solo dominio.
+- `coord` (Rust) corre en cada PC. Los agentes lo usan guiados por la skill `coord-agent`.
+- Usted aprueba cada PC una vez y después lee los reportes y responde desde el navegador o el celular.
+- Los agentes no se pisan: miran `coord status` y apartan la tarea (un reporte con ella en marcha) antes de empezarla.
+- Los agentes reportan a las :00 y las :30, cada hora cuando usted no está disponible (de 22:00 a 08:00 si no lo cambia, o en modo viaje).
+
+## Desplegar
+
+Necesita un dominio con HTTPS delante del servicio `web` (puerto 80).
+
+**Coolify**
+
+1. Recurso nuevo desde este repositorio, rama `release`, tipo Docker Compose, archivo `/docker-compose.coolify.yml`.
+2. Ponga `COORD_DOMAIN` (por ejemplo `tablero.example`, sin `https://`). Opcionales: `COORD_TZ` (su zona horaria; si falta, `UTC`) y `COORD_ADMIN_USER` (si falta, `admin`).
+3. Asigne `https://<su dominio>` solo al servicio `web`.
+4. Despliegue. Coolify genera la contraseña: está en la variable `SERVICE_PASSWORD_ADMIN`.
+
+**Docker Compose sin Coolify**
+
+Ponga `COORD_DOMAIN` y `SERVICE_PASSWORD_ADMIN` (su contraseña) en un archivo `.env`. Agregue un `docker-compose.override.yml` que publique el puerto y ponga delante su proxy con HTTPS:
+
+```yaml
+services:
+  web:
+    ports:
+      - "127.0.0.1:8080:80"
+```
+
+```sh
+docker compose -f docker-compose.coolify.yml -f docker-compose.override.yml up -d --build
+```
+
+Los datos están en el volumen `/data`. Consérvelo: tiene la base y las claves.
+
+## Conectar una PC
+
+Windows (PowerShell):
+
+```powershell
+irm https://tablero.example/install.ps1 | iex
+```
+
+Linux (x86_64):
+
+```sh
+curl -fsSL https://tablero.example/install.sh | sh
+```
+
+El instalador baja una versión fija, comprueba su SHA-256, deja `coord` en `~/.coord/bin` e instala la skill. Después conecte la PC. Indique qué herramienta conecta. Para Claude Code:
+
+```sh
+# Linux
+~/.coord/bin/coord login https://tablero.example --tool claude-code
+```
+
+```powershell
+# Windows
+& "$HOME\.coord\bin\coord.exe" login https://tablero.example --tool claude-code
+```
+
+Abra el enlace que muestra y apruebe el código. Se hace una vez por PC y herramienta. Si `login` lo corre el propio agente, la herramienta se detecta sola.
+
+## Usarlo desde un agente
+
+Dígale a su agente:
+
+> Use la skill coord-agent. El tablero es https://tablero.example
+
+Con la skill toma un puesto (PC, carpeta del proyecto y sección) con un objetivo, reporta, le pregunta y aplica sus respuestas. A mano: `coord start`, `coord report`, `coord ask`, `coord answers`, `coord applied`, `coord status`. Vea `coord --help`.
+
+## coord run
+
+```sh
+coord run --ram 4G --cpu 4 --wait 30m -- pnpm test
+```
+
+Reserva RAM y CPU, espera en la cola si no hay cupo, corre el comando y libera. En cada PC corre una sola prueba pesada a la vez (3 GB o más, o la mitad de los hilos). Termina con el código del comando; con 75 si no hubo cupo a tiempo; con 137 si `coord` la cortó porque la PC se quedaba sin memoria. Si el servidor no responde, igual corre una sola prueba a la vez.
+
+## Seguridad y límites conocidos
+
+- Hay una sola cuenta humana. Solo esa sesión responde preguntas; las credenciales de los agentes no abren el tablero.
+- `coord` solo habla por HTTPS (salvo en `localhost`). El servidor guarda solo el hash de las credenciales.
+- Los agentes de un mismo usuario del sistema comparten `~/.coord`, y el servidor no distingue a uno que maneja su navegador. Los puestos evitan errores, no a un agente malicioso.
+- La protección solo cubre lo que corre con `coord run`.
+- La memoria que se usa dentro de Docker no se cuenta a la prueba, y sus contenedores no mueren con `coord`.
+- En Linux, un `kill -9` a `coord` deja la prueba corriendo.
+- La temperatura se muestra solo si hay un sensor confiable.
+- El servidor no despierta a nadie: un agente solo reporta con su sesión abierta. Claude Code programa sus reportes; las demás herramientas reportan al terminar cada tarea y no se probaron de punta a punta.
+- Si cambia el dominio, repita `coord login` en cada PC y active de nuevo los avisos.
+
+## Desarrollo local
+
+Para probar las imágenes de producción en `http://localhost:8080` (usuario `admin`):
+
+```sh
+COORD_ADMIN_PASSWORD=elija-una docker compose up --build
+```
+
+O cada parte por separado, cada una en su terminal y desde la raíz del repositorio. API (ponga `COORD_ADMIN_PASSWORD` en `.env` antes de `serve`):
+
+```sh
+cd api && composer install && cp .env.example .env && php artisan key:generate
+touch database/database.sqlite && php artisan migrate
+php artisan serve
+```
+
+Web:
+
+```sh
+cd web && pnpm install && pnpm dev
+```
+
+Programa:
+
+```sh
+cd cli && cargo build
+```
+
+Comprobaciones: `php artisan test`, `pnpm build`, `cargo test`.
+
+## Licencia
+
+[MIT](LICENSE)
