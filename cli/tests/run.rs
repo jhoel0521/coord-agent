@@ -1,0 +1,554 @@
+//! `coord run` contra un tablero falso. La poca RAM siempre se simula.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+const BEAT_MS: u64 = 150;
+
+/// Lo que llegó al servidor: la ruta y el cuerpo.
+type Log = Arc<Mutex<Vec<(String, Value)>>>;
+
+/// Responde con lo que diga `answer`, que recibe la ruta y cuántas veces se pidió antes.
+fn server(answer: impl Fn(&str, usize) -> (u16, Value) + Send + Sync + 'static) -> (String, Log) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let log: Log = Default::default();
+    let (seen, answer) = (log.clone(), Arc::new(answer));
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let (seen, answer) = (seen.clone(), answer.clone());
+            thread::spawn(move || {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let (mut path, mut length) = (String::new(), 0);
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    if path.is_empty() {
+                        path = line.split(' ').nth(1).unwrap_or_default().to_string();
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                }
+                let mut body = vec![0; length];
+                if reader.read_exact(&mut body).is_err() {
+                    return;
+                }
+                let before = {
+                    let mut seen = seen.lock().unwrap();
+                    let before = seen.iter().filter(|(p, _)| *p == path).count();
+                    seen.push((path.clone(), serde_json::from_slice(&body).unwrap_or_default()));
+                    before
+                };
+                let (status, body) = answer(&path, before);
+                let body = body.to_string();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            });
+        }
+    });
+    (url, log)
+}
+
+const RESERVE: &str = "/api/v1/leases";
+const BEAT: &str = "/api/v1/leases/9/beat";
+const END: &str = "/api/v1/leases/9/end";
+
+fn state(status: &str, kill: bool) -> Value {
+    json!({ "id": 9, "status": status, "reason": "faltan 512 MB de RAM", "position": 1, "kill": kill })
+}
+
+/// Un tablero que da cupo en el momento y deja todo en marcha.
+fn grants() -> (String, Log) {
+    server(|path, _| match path {
+        RESERVE => (201, state("running", false)),
+        BEAT => (200, state("running", false)),
+        _ => (200, json!({})),
+    })
+}
+
+/// Una dirección donde nadie escucha.
+fn no_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    format!("http://{}", listener.local_addr().unwrap())
+}
+
+fn bodies(log: &Log, path: &str) -> Vec<Value> {
+    log.lock().unwrap().iter().filter(|(p, _)| p == path).map(|(_, b)| b.clone()).collect()
+}
+
+/// Una PC de mentira: `COORD_HOME` propio y la RAM libre que se quiera.
+struct Pc(PathBuf);
+
+impl Pc {
+    fn new(name: &str, url: &str) -> Pc {
+        let dir = std::env::temp_dir().join(format!("coord-run-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sessions")).unwrap();
+        let pc = Pc(dir);
+        pc.write("config.json", &json!({
+            "url": url, "machine_id": "PC-1", "credentials": { "claude-code": "t" }
+        }).to_string());
+        pc.write("sessions/s-test.json", &json!({
+            "who": { "root": "demo-app", "section": "backend", "session": "s-test" },
+            "tool": "claude-code"
+        }).to_string());
+        pc.free_ram(1_000_000);
+        pc
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        fs::write(self.0.join(name), text).unwrap();
+    }
+
+    fn free_ram(&self, mb: u64) {
+        self.write("ram", &mb.to_string());
+    }
+
+    fn path(&self, name: &str) -> String {
+        self.0.join(name).to_string_lossy().into_owned()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_coord"));
+        command
+            .arg("run")
+            .args(args)
+            .env_remove("AI_AGENT")
+            .env("CLAUDECODE", "1")
+            .env("CLAUDE_CODE_SESSION_ID", "s-test")
+            .env("COORD_HOME", &self.0)
+            .env("COORD_BEAT_MS", BEAT_MS.to_string())
+            .env("COORD_SIM_RAM_FILE", self.0.join("ram"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    }
+
+    fn start(&self, args: &[&str]) -> Running {
+        Running::new(self.command(args).spawn().unwrap())
+    }
+
+    fn run(&self, args: &[&str]) -> Done {
+        self.start(args).finish()
+    }
+}
+
+impl Drop for Pc {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Running {
+    child: Child,
+    out: thread::JoinHandle<String>,
+    err: thread::JoinHandle<String>,
+}
+
+struct Done {
+    code: i32,
+    out: String,
+    err: String,
+}
+
+fn drain(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<String> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
+}
+
+impl Running {
+    fn new(mut child: Child) -> Running {
+        let out = drain(child.stdout.take().unwrap());
+        let err = drain(child.stderr.take().unwrap());
+        Running { child, out, err }
+    }
+
+    fn finish(mut self) -> Done {
+        let start = Instant::now();
+        let status = loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                break status;
+            }
+            if start.elapsed() > Duration::from_secs(20) {
+                let _ = self.child.kill();
+                panic!("coord no terminó");
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        Done { code: status.code().unwrap_or(-1), out: self.out.join().unwrap(), err: self.err.join().unwrap() }
+    }
+}
+
+/// Un comando de `node` que dura lo que se diga.
+fn sleeps(ms: u64) -> String {
+    format!("setTimeout(()=>{{}},{ms})")
+}
+
+/// Anota su número de proceso en el archivo y sigue 30 segundos.
+const STAYS: &str = "require('fs').writeFileSync(process.argv[1],String(process.pid));setTimeout(()=>{},30000)";
+
+/// El hijo lanza un nieto directo y otro que queda huérfano; todos anotan su número.
+/// Van `detached` porque `node` ya mata por su cuenta a los que no lo son.
+const TREE: &str = "
+const {spawn} = require('child_process'), fs = require('fs'), out = process.argv[1];
+const wait = () => spawn(process.execPath, ['-e', 'setTimeout(()=>{},30000)'], {stdio: 'ignore', detached: true});
+const note = pid => fs.appendFileSync(out, pid + '\\n');
+note(process.pid);
+note(wait().pid);
+const mid = `const g=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},30000)'],{stdio:'ignore',detached:true});require('fs').appendFileSync(process.argv[1],g.pid+'\\\\n');g.unref();process.exit(0)`;
+spawn(process.execPath, ['-e', mid, out], {stdio: 'ignore'});
+setTimeout(() => {}, 30000);
+";
+
+fn until(what: &str, mut ready: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !ready() {
+        assert!(start.elapsed() < Duration::from_secs(10), "no pasó: {what}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn read_pids(path: &str) -> Vec<u32> {
+    fs::read_to_string(path).unwrap_or_default().lines().filter_map(|l| l.trim().parse().ok()).collect()
+}
+
+fn alive(pids: &[u32]) -> usize {
+    let mut system = sysinfo::System::new().expect("medir");
+    system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    pids.iter()
+        .filter_map(|pid| system.process(sysinfo::Pid::from_u32(*pid)))
+        // En Linux, un huérfano muerto puede figurar un momento como zombi.
+        .filter(|p| p.status() != sysinfo::ProcessStatus::Zombie)
+        .count()
+}
+
+#[test]
+fn runs_at_once_and_releases() {
+    let (url, log) = grants();
+    let pc = Pc::new("at-once", &url);
+    let done = pc.run(&["--ram", "100M", "--sub", "e2e", "--", "node", "-e", "console.log('hola')"]);
+    assert_eq!((done.code, done.out.as_str()), (0, "hola\n"), "{}", done.err);
+    assert!(done.err.lines().all(|l| l.starts_with("coord: ")), "{}", done.err);
+    let asked = &bodies(&log, RESERVE)[0];
+    assert_eq!(asked["who"]["section"], "backend");
+    assert_eq!((asked["ram_mb"].as_u64(), asked["cpu"].as_u64()), (Some(100), Some(1)));
+    assert_eq!((asked["sub"].as_str(), asked["host"]["os"].as_str()), (Some("e2e"), Some(std::env::consts::OS)));
+    assert_eq!(asked["label"], "node -e console.log('hola')");
+    let end = &bodies(&log, END)[0];
+    assert_eq!((end["outcome"].as_str(), end["exit_code"].as_i64()), (Some("finished"), Some(0)));
+}
+
+#[test]
+fn waits_its_turn_and_then_runs() {
+    let (url, log) = server(|path, before| match path {
+        RESERVE => (201, state("queued", false)),
+        BEAT if before < 2 => (200, state("queued", false)),
+        BEAT => (200, state("running", false)),
+        _ => (200, json!({})),
+    });
+    let pc = Pc::new("queue", &url);
+    let done = pc.run(&["--ram", "100M", "--", "node", "-e", "console.log('paso')"]);
+    assert_eq!((done.code, done.out.as_str()), (0, "paso\n"), "{}", done.err);
+    let line = "coord: en cola, lugar 1: faltan 512 MB de RAM";
+    assert_eq!(done.err.matches(line).count(), 1, "{}", done.err);
+    assert!(bodies(&log, BEAT).len() >= 3);
+    assert!(bodies(&log, BEAT)[0]["used_mb"].is_u64());
+}
+
+#[test]
+fn gives_up_after_wait() {
+    let (url, log) = server(|path, _| match path {
+        RESERVE => (201, state("queued", false)),
+        BEAT => (200, state("queued", false)),
+        _ => (200, json!({})),
+    });
+    let pc = Pc::new("wait", &url);
+    let marker = pc.path("ran");
+    let done = pc.run(&["--ram", "100M", "--wait", "1s", "--", "node", "-e", STAYS, &marker]);
+    assert_eq!(done.code, 75, "{}", done.err);
+    assert!(read_pids(&marker).is_empty());
+    assert_eq!(bodies(&log, END)[0]["outcome"], "cancelled");
+}
+
+#[test]
+fn keeps_the_exit_code() {
+    let (url, log) = grants();
+    let pc = Pc::new("seven", &url);
+    let done = pc.run(&["--ram", "100M", "--", "node", "-e", "process.exit(7)"]);
+    assert_eq!(done.code, 7, "{}", done.err);
+    assert_eq!(bodies(&log, END)[0]["exit_code"], 7);
+}
+
+#[test]
+fn unknown_command_reserves_nothing() {
+    let (url, log) = grants();
+    let pc = Pc::new("missing", &url);
+    let done = pc.run(&["--ram", "100M", "--", "no-existe-este-comando"]);
+    assert_eq!(done.code, 127, "{}", done.err);
+    assert!(done.err.contains("no-existe-este-comando"));
+    assert!(log.lock().unwrap().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn finds_cmd_scripts() {
+    let (url, _) = grants();
+    let pc = Pc::new("pnpm", &url);
+    // El archivo sin extensión es para `sh` y no se puede lanzar desde Windows.
+    pc.write("prueba", "#!/bin/sh\n");
+    pc.write("prueba.cmd", "@echo desde-cmd %1\r\n@exit /b 3\r\n");
+    let done = pc.run(&["--ram", "100M", "--", &pc.path("prueba"), "ok"]);
+    assert_eq!((done.code, done.out.trim()), (3, "desde-cmd ok"), "{}", done.err);
+    let done = pc.run(&["--ram", "100M", "--", "pnpm", "--version"]);
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(done.out.starts_with(|c: char| c.is_ascii_digit()), "{}", done.out);
+}
+
+#[test]
+fn server_cuts_the_test() {
+    let (url, log) = server(|path, before| match path {
+        RESERVE => (201, state("running", false)),
+        BEAT => (200, state(if before < 2 { "running" } else { "killed" }, before >= 2)),
+        _ => (200, json!({})),
+    });
+    let pc = Pc::new("kill", &url);
+    let pids = pc.path("pids");
+    let done = pc.run(&["--ram", "1M", "--", "node", "-e", STAYS, &pids]);
+    assert_eq!(done.code, 137, "{}", done.err);
+    assert!(done.err.contains("reservó 1 MB y usaba "), "{}", done.err);
+    assert_eq!(alive(&read_pids(&pids)), 0);
+    let end = &bodies(&log, END)[0];
+    assert_eq!(end["outcome"], "killed");
+    // `coord` más `node` pasan de 10 MB: la medida incluye a los descendientes.
+    assert!(end["peak_mb"].as_u64().unwrap() > 20, "{end}");
+}
+
+#[test]
+fn released_by_the_person_keeps_running() {
+    let (url, log) = server(|path, _| match path {
+        RESERVE => (201, state("running", false)),
+        BEAT => (200, state("cancelled", false)),
+        _ => (200, json!({})),
+    });
+    let pc = Pc::new("released", &url);
+    let done = pc.run(&["--ram", "100M", "--", "node", "-e", &sleeps(2500)]);
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(done.err.contains("liberó la reserva"), "{}", done.err);
+    assert_eq!((bodies(&log, BEAT).len(), bodies(&log, END).len()), (1, 0));
+}
+
+#[test]
+fn released_while_queued() {
+    let (url, _) = server(|path, _| match path {
+        RESERVE => (201, state("queued", false)),
+        BEAT => (200, state("cancelled", false)),
+        _ => (200, json!({})),
+    });
+    let pc = Pc::new("released-queued", &url);
+    let done = pc.run(&["--ram", "100M", "--", "node", "-e", "console.log('no')"]);
+    assert_eq!((done.code, done.out.as_str()), (75, ""), "{}", done.err);
+}
+
+#[test]
+fn never_fits() {
+    let (url, _) = server(|_, _| (422, json!({ "message": "esta PC no tiene tanta RAM" })));
+    let pc = Pc::new("never", &url);
+    let done = pc.run(&["--ram", "100M", "--", "node", "-e", "console.log('no')"]);
+    assert_eq!((done.code, done.out.as_str()), (1, ""), "{}", done.err);
+    assert!(done.err.contains("esta PC no tiene tanta RAM"));
+
+    let pc = Pc::new("never-offline", &no_server());
+    let done = pc.run(&["--ram", "99999G", "--", "node", "-e", "console.log('no')"]);
+    assert_eq!((done.code, done.out.as_str()), (1, ""), "{}", done.err);
+}
+
+#[test]
+fn without_server_runs_one_at_a_time() {
+    let pc = Pc::new("offline", &no_server());
+    // Sin `coord start`: tampoco hay sesión guardada.
+    fs::remove_file(pc.0.join("sessions/s-test.json")).unwrap();
+    let script = "const fs=require('fs');const a=Date.now();setTimeout(()=>fs.writeFileSync(process.argv[1],a+' '+Date.now()),900)";
+    let files = [pc.path("a"), pc.path("b")];
+    let running: Vec<Running> =
+        files.iter().map(|f| pc.start(&["--ram", "100M", "--", "node", "-e", script, f])).collect();
+    for done in running.into_iter().map(Running::finish) {
+        assert_eq!(done.code, 0, "{}", done.err);
+        assert!(done.err.contains("no se pudo registrar la reserva"), "{}", done.err);
+        assert!(done.err.contains("coord start --section"), "{}", done.err);
+    }
+    let mut times: Vec<(u64, u64)> = files
+        .iter()
+        .map(|f| {
+            let text = fs::read_to_string(f).unwrap();
+            let (a, b) = text.split_once(' ').unwrap();
+            (a.parse().unwrap(), b.parse().unwrap())
+        })
+        .collect();
+    times.sort();
+    assert!(times[1].0 >= times[0].1, "se superpusieron: {times:?}");
+}
+
+#[test]
+fn without_server_waits_for_free_ram() {
+    let pc = Pc::new("offline-ram", &no_server());
+    pc.free_ram(3100);
+    let done = pc.run(&["--ram", "100M", "--wait", "1s", "--", "node", "-e", "console.log('no')"]);
+    assert_eq!((done.code, done.out.as_str()), (75, ""), "{}", done.err);
+    assert!(done.err.contains("hacen falta 3172 MB"), "{}", done.err);
+
+    let running = pc.start(&["--ram", "100M", "--", "node", "-e", "console.log('si')"]);
+    thread::sleep(Duration::from_millis(600));
+    pc.free_ram(3172);
+    let done = running.finish();
+    assert_eq!((done.code, done.out.as_str()), (0, "si\n"), "{}", done.err);
+}
+
+#[test]
+fn without_credential_or_station() {
+    let (url, log) = grants();
+    let pc = Pc::new("no-login", &url);
+    pc.write("config.json", &json!({ "url": url }).to_string());
+    let done = pc.run(&["--ram", "100M", "--", "node", "-e", "process.exit(3)"]);
+    assert_eq!(done.code, 3, "{}", done.err);
+    assert!(done.err.contains("coord login"), "{}", done.err);
+    assert!(log.lock().unwrap().is_empty());
+
+    let (url, _) = server(|_, _| (404, json!({ "message": "Esta sesión no tiene puesto" })));
+    let pc = Pc::new("no-station", &url);
+    let done = pc.run(&["--ram", "100M", "--", "node", "-e", "process.exit(3)"]);
+    assert_eq!(done.code, 3, "{}", done.err);
+    assert!(done.err.contains("coord start --section"), "{}", done.err);
+}
+
+#[test]
+fn leaves_the_queue_after_three_failed_beats() {
+    let (url, log) = server(|path, _| match path {
+        RESERVE => (201, state("queued", false)),
+        _ => (500, json!({})),
+    });
+    let pc = Pc::new("queue-offline", &url);
+    let done = pc.run(&["--ram", "100M", "--", "node", "-e", "console.log('solo')"]);
+    assert_eq!((done.code, done.out.as_str()), (0, "solo\n"), "{}", done.err);
+    assert_eq!(bodies(&log, BEAT).len(), 3, "{}", done.err);
+}
+
+/// El tablero deja de contestar con la prueba en marcha y la PC casi sin RAM.
+fn silent_and_low(name: &str, ram: &str) -> (Done, usize) {
+    let (url, log) = server(|path, _| match path {
+        RESERVE => (201, state("running", false)),
+        _ => (500, json!({})),
+    });
+    let pc = Pc::new(name, &url);
+    pc.free_ram(500);
+    let done = pc.run(&["--ram", ram, "--", "node", "-e", &sleeps(15000)]);
+    let beats = bodies(&log, BEAT).len();
+    (done, beats)
+}
+
+#[test]
+fn low_memory_without_server() {
+    // Se pasó de lo reservado: se corta a la segunda lectura.
+    let (over, over_beats) = silent_and_low("low-over", "1M");
+    assert_eq!(over.code, 137, "{}", over.err);
+    // Dentro de lo reservado: dos lecturas más antes de cortar.
+    let (within, within_beats) = silent_and_low("low-within", "2000M");
+    assert_eq!(within.code, 137, "{}", within.err);
+    assert!(over_beats <= 2 && within_beats >= 3, "{over_beats} y {within_beats}");
+}
+
+#[test]
+fn one_failed_beat_does_not_cut() {
+    let (url, log) = server(|path, before| match path {
+        RESERVE => (201, state("running", false)),
+        BEAT if before == 5 => (500, json!({})),
+        _ => (200, state("running", false)),
+    });
+    let pc = Pc::new("one-failure", &url);
+    pc.free_ram(500);
+    let done = pc.run(&["--ram", "2000M", "--", "node", "-e", &sleeps(6000)]);
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(bodies(&log, BEAT).len() > 6, "el fallo no llegó a ocurrir");
+}
+
+#[test]
+fn the_server_decides_while_it_answers() {
+    let (url, _) = grants();
+    let pc = Pc::new("low-server", &url);
+    pc.free_ram(500);
+    let done = pc.run(&["--ram", "1M", "--", "node", "-e", &sleeps(2500)]);
+    assert_eq!(done.code, 0, "{}", done.err);
+}
+
+#[test]
+fn killing_coord_kills_everything() {
+    let (url, _) = grants();
+    let pc = Pc::new("abrupt", &url);
+    let file = pc.path("pids");
+    let mut running = pc.start(&["--ram", "100M", "--", "node", "-e", TREE, &file]);
+    until("los tres procesos", || read_pids(&file).len() == 3);
+    let pids = read_pids(&file);
+    // El nieto huérfano, el nieto directo y el hijo.
+    assert_eq!(alive(&pids), 3);
+    running.child.kill().unwrap();
+    if cfg!(windows) {
+        until("que mueran todos", || alive(&pids) == 0);
+    } else {
+        // En Linux, ante SIGKILL `coord` no puede hacer nada: es un límite conocido.
+        for pid in pids {
+            let _ = Command::new("kill").arg("-9").arg(pid.to_string()).status();
+        }
+    }
+}
+
+/// Lo que llega cuando la persona o la herramienta interrumpen a `coord`.
+fn interrupt(child: &Child) {
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
+        }
+        // 1 es Ctrl+Break, que se puede mandar a un solo grupo de procesos.
+        assert_ne!(unsafe { GenerateConsoleCtrlEvent(1, child.id()) }, 0);
+    }
+    #[cfg(unix)]
+    assert!(Command::new("kill").arg(child.id().to_string()).status().unwrap().success());
+}
+
+#[test]
+fn interrupted_coord_stops_the_test() {
+    let (url, log) = grants();
+    let pc = Pc::new("interrupt", &url);
+    let file = pc.path("pids");
+    let mut command = pc.command(&["--ram", "100M", "--", "node", "-e", STAYS, &file]);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x200);
+    let running = Running::new(command.spawn().unwrap());
+    until("la prueba", || read_pids(&file).len() == 1);
+    interrupt(&running.child);
+    let done = running.finish();
+    assert_eq!(done.code, 130, "{}", done.err);
+    assert_eq!(alive(&read_pids(&file)), 0);
+    assert_eq!(bodies(&log, END)[0]["outcome"], "cancelled");
+}
