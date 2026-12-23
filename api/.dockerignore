@@ -1,0 +1,15 @@
+.env
+.env.*
+vendor
+tests
+.phpunit.cache
+.phpunit.result.cache
+database/*.sqlite*
+bootstrap/cache/*.php
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/framework/testing
+Dockerfile
+.dockerignore
