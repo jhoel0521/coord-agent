@@ -21,7 +21,7 @@ class BoardTest extends TestCase
         return $this->withSession(['person' => AuthenticatePerson::fingerprint()]);
     }
 
-    private function login(string $password = 'clave-de-prueba', string $user = 'persona', string $ip = '8.8.8.8')
+    private function login(string $password = 'clave-de-prueba', string $user = 'persona', string $ip = '203.0.113.8')
     {
         return $this->withServerVariables(['REMOTE_ADDR' => $ip])->postJson('/api/ui/login', compact('user', 'password'));
     }
@@ -67,7 +67,7 @@ class BoardTest extends TestCase
             $this->login('mala')->assertUnauthorized();
         }
         $this->login()->assertStatus(429)->assertHeader('Retry-After');
-        $this->login(ip: '9.9.9.9')->assertOk();
+        $this->login(ip: '198.51.100.9')->assertOk();
         $this->travel(61)->seconds();
         $this->login()->assertOk();
     }
