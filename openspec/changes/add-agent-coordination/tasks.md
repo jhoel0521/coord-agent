@@ -56,9 +56,9 @@ Archivos: `web/src/app/{Decisions,Settings,Activate}.tsx`, `web/src/lib/push.ts`
 
 Archivos: `cli/src/{main,config,http,identity,login,board,skill}.rs`.
 
-- [ ] 6.1 `login`, detección de la herramienta y credenciales locales; verificar con pruebas de la detección y del archivo guardado
-- [ ] 6.2 `start` con objetivo, carpeta principal, proyecto y sesión viva; verificar con pruebas en una copia, en un worktree, en dos copias, con un proceso ya cerrado y con una sesión reiniciada en el mismo proceso
-- [ ] 6.3 `report`, `ask`, `answers`, `applied`, `status` y `skill install`; verificar con pruebas de lectura de JSON en UTF-8, con BOM y en UTF-16
+- [x] 6.1 `login`, detección de la herramienta y credenciales locales; verificar con pruebas de la detección y del archivo guardado
+- [x] 6.2 `start` con objetivo, carpeta principal, proyecto y sesión viva; verificar con pruebas en una copia, en un worktree, en dos copias, con un proceso ya cerrado y con una sesión reiniciada en el mismo proceso
+- [x] 6.3 `report`, `ask`, `answers`, `applied`, `status` y `skill install`; verificar con pruebas de lectura de JSON en UTF-8, con BOM y en UTF-16
 
 ## 7. Programa: pruebas con reserva (agente 6)
 
