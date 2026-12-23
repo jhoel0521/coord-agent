@@ -1,0 +1,48 @@
+# Producción. El dominio se asigna solo al servicio web (puerto 80); no se publica ningún puerto.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  api:
+    build: ./api
+    restart: unless-stopped
+    mem_limit: 256m
+    logging: *logging
+    environment:
+      APP_URL: https://${COORD_DOMAIN:?}
+      APP_ENV: production
+      APP_DEBUG: "false"
+      COORD_TZ: ${COORD_TZ:-UTC}
+      COORD_ADMIN_USER: ${COORD_ADMIN_USER:-admin}
+      COORD_ADMIN_PASSWORD: ${SERVICE_PASSWORD_ADMIN}
+      COORD_VAPID_PATH: /data/vapid.json
+      DB_DATABASE: /data/database.sqlite
+    volumes:
+      - coord-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/up"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: *logging
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:80/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  coord-data:
