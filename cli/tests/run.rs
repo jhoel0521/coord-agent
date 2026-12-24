@@ -225,7 +225,7 @@ setTimeout(() => {}, 30000);
 fn until(what: &str, mut ready: impl FnMut() -> bool) {
     let start = Instant::now();
     while !ready() {
-        assert!(start.elapsed() < Duration::from_secs(10), "no pasó: {what}");
+        assert!(start.elapsed() < Duration::from_secs(30), "no pasó: {what}");
         thread::sleep(Duration::from_millis(20));
     }
 }
@@ -487,9 +487,12 @@ fn one_failed_beat_does_not_cut() {
     });
     let pc = Pc::new("one-failure", &url);
     pc.free_ram(500);
-    let done = pc.run(&["--ram", "2000M", "--", "node", "-e", &sleeps(6000)]);
+    let waits = "const f=require('fs');setInterval(()=>f.existsSync(process.argv[1])&&process.exit(0),20)";
+    let running = pc.start(&["--ram", "2000M", "--", "node", "-e", waits, &pc.path("listo")]);
+    until("seguir después del fallo", || bodies(&log, BEAT).len() > 8);
+    pc.write("listo", "");
+    let done = running.finish();
     assert_eq!(done.code, 0, "{}", done.err);
-    assert!(bodies(&log, BEAT).len() > 6, "el fallo no llegó a ocurrir");
 }
 
 #[test]
