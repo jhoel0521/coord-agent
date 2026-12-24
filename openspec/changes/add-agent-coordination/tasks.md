@@ -75,7 +75,7 @@ Archivos: `cli/src/{run,machine,job,lock}.rs`, `cli/tests/run.rs`.
 Archivos: `api/Dockerfile`, `api/docker/`, `web/Dockerfile`, `web/Caddyfile`, `web/public/install.{ps1,sh}`, `docker-compose*.yml`, `.github/workflows/`, `skill/coord-agent/SKILL.md`, `README.md`, `README.es.md`.
 
 - [x] 8.1 Imágenes y compose para Coolify con límites de memoria, volumen, registros rotados y sin puertos publicados; verificar que `docker compose config` es válido, que pasa las variables de la decisión 11 y que ningún archivo trae una contraseña (el servidor se prueba en 1.4)
-- [ ] 8.2 Pruebas y binarios de Windows y Linux en GitHub Actions; verificar que el archivo es válido y que el instalador baja por HTTPS una versión fija, comprueba la suma y no deja el binario si no coincide
+- [x] 8.2 Pruebas y binarios de Windows y Linux en GitHub Actions; verificar que el archivo es válido y que el instalador baja por HTTPS una versión fija, comprueba la suma y no deja el binario si no coincide
 - [x] 8.3 Skill con la conexión en segundo plano, el ciclo de cada reporte, el reloj de la decisión 10, la regla de los subagentes, `coord run` en segundo plano y la prohibición de abrir el tablero, aprobar códigos o usar la sesión de otro puesto; verificar que cada comando que nombra existe en `coord --help`
 - [x] 8.4 README en inglés y en español con instalación, uso y límites conocidos; verificar que los dos tienen las mismas secciones
 
