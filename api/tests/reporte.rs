@@ -91,6 +91,8 @@ fn foto<T: serde::Serialize>(filas: &[T]) -> Value {
 
 /// Un dispositivo suscrito y los avisos que le llegan.
 async fn avisos(app: &Application) -> laravel::Result<Arc<Mutex<Vec<Value>>>> {
+    // Lo que avisó un reporte anterior termina de salir antes de empezar a escuchar.
+    app::testing::esperar_avisos(app).await;
     create!(PushSubscription {
         endpoint: "https://fcm.googleapis.com/x",
         p256dh: "p",
