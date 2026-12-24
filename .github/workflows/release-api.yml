@@ -1,0 +1,71 @@
+name: servidor
+
+on:
+  push:
+    tags: ["api-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: La etiqueta y el programa dicen la misma versión
+        run: grep -qx "version = \"${GITHUB_REF_NAME#api-v}\"" api/Cargo.toml
+      - name: Pruebas
+        working-directory: api
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+          cargo test --locked
+      - name: Compilar en el mismo Debian de la imagen final
+        run: docker build -f api/Dockerfile.local --target binario --output type=local,dest=dist api
+      - name: La imagen arranca de cero y responde
+        run: |
+          docker build -f api/Dockerfile.local -t coord-api:prueba api
+          docker run -d --name prueba -e APP_URL=http://localhost:8080 coord-api:prueba
+          for _ in $(seq 30); do
+            docker exec prueba curl -fsS -o /dev/null http://127.0.0.1:8080/up && break
+            sleep 1
+          done
+          docker exec prueba curl -fsS -o /dev/null http://127.0.0.1:8080/up || { docker logs prueba; exit 1; }
+          docker stop prueba
+          test "$(docker inspect -f '{{.State.ExitCode}}' prueba)" = 0 || { docker logs prueba; exit 1; }
+      - run: mv dist/coord-api dist/coord-api-linux-x86_64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coord-api-linux-x86_64
+          path: dist/coord-api-linux-x86_64
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publicar la versión con su suma
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum coord-api-linux-x86_64 > SHA256SUMS
+          # Sin `--latest=false` le quitaría el puesto de última versión a `coord`.
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --latest=false \
+            coord-api-linux-x86_64 SHA256SUMS
+      - name: Lo que se pega en api/Dockerfile
+        working-directory: dist
+        run: |
+          {
+            echo '```'
+            echo "ARG COORD_API_VERSION=${GITHUB_REF_NAME#api-v}"
+            echo "ARG COORD_API_SHA256=$(cut -d' ' -f1 SHA256SUMS)"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

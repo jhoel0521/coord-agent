@@ -1,33 +1,45 @@
-FROM dunglas/frankenphp:1.14.2-php8.4.29-bookworm AS base
-# Sin bcmath, web-push lanza un aviso que Laravel convierte en error.
-RUN install-php-extensions bcmath
+# Producción: no compila. Descarga el programa que publicó el flujo «servidor» (etiqueta `api-v*`).
+# Para construir desde el código, `Dockerfile.local`; la etapa final es la misma en los dos.
+FROM debian:trixie-slim AS base
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl tzdata \
+    && rm -rf /var/lib/apt/lists/*
 
-FROM base AS build
-RUN install-php-extensions zip
-COPY --from=composer:2.11.4 /usr/bin/composer /usr/local/bin/composer
-ENV COMPOSER_ALLOW_SUPERUSER=1
-WORKDIR /app
-COPY composer.json composer.lock ./
-RUN composer install --no-dev --no-interaction --no-progress --prefer-dist --no-scripts --no-autoloader
-COPY . .
-RUN mkdir -p bootstrap/cache && composer dump-autoload --no-dev --optimize --no-interaction
+FROM base AS descarga
+# Al publicar una versión se cambian estas dos líneas; el flujo muestra la suma.
+ARG COORD_API_VERSION=0.1.0
+ARG COORD_API_SHA256=0000000000000000000000000000000000000000000000000000000000000000
+RUN set -eu; \
+    [ "$(dpkg --print-architecture)" = amd64 ] || { echo "Solo se publica para x86_64. Use Dockerfile.local." >&2; exit 1; }; \
+    curl -fsSL --retry 3 -o /coord-api \
+        "https://github.com/jhoel0521/coord-agent/releases/download/api-v${COORD_API_VERSION}/coord-api-linux-x86_64"; \
+    echo "${COORD_API_SHA256}  /coord-api" | sha256sum -c -; \
+    chmod 755 /coord-api
 
 FROM base
-RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
-COPY docker/php.ini "$PHP_INI_DIR/conf.d/zz-coord.ini"
-WORKDIR /app
-COPY --from=build /app /app
-# El volumen nuevo hereda este dueño.
-RUN rm -rf /data/caddy && mkdir -p /data storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
-    && chown -R www-data:www-data /data storage bootstrap/cache
-# Los archivos de Caddy van a /tmp: /data es de la aplicación.
-ENV XDG_CONFIG_HOME=/tmp/caddy/config \
-    XDG_DATA_HOME=/tmp/caddy/data \
-    APP_ENV=production \
+COPY --from=descarga /coord-api /usr/local/bin/coord-api
+COPY docker/start.sh /app/start.sh
+# El volumen nuevo hereda este dueño (uid 33).
+RUN mkdir -p /data && chown www-data:www-data /data
+# DB_CONNECTION hace falta: sin ella el framework busca PostgreSQL.
+# El apagado cabe en el `stop_grace_period` de los compose; la espera de conexiones
+# inactivas supera los 2 minutos de Caddy, para que no reuse una ya cerrada.
+# Con una PC llena al tope, devolver la memoria al momento y abrir 3 conexiones la baja a la mitad.
+ENV APP_ENV=production \
     APP_DEBUG=false \
+    APP_BASE_PATH=/app \
     LOG_CHANNEL=stderr \
+    SERVER_HOST=0.0.0.0 \
+    SERVER_PORT=8080 \
+    SERVER_MAX_CONNECTIONS=256 \
+    SERVER_SHUTDOWN_TIMEOUT=8 \
+    SERVER_IDLE_TIMEOUT=150 \
+    MIMALLOC_PURGE_DELAY=0 \
+    DB_CONNECTION=sqlite \
+    DB_MAX_CONNECTIONS=3 \
     DB_DATABASE=/data/database.sqlite \
     COORD_VAPID_PATH=/data/vapid.json
+WORKDIR /app
 USER www-data
 EXPOSE 8080
-ENTRYPOINT ["sh", "/app/docker/start.sh"]
+ENTRYPOINT ["sh", "/app/start.sh"]

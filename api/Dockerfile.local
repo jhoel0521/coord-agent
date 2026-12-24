@@ -1,0 +1,43 @@
+# Construye el servidor desde el código, para probar en su PC antes de publicar.
+# El flujo «servidor» usa la etapa `binario`, así lo publicado sale de esta misma receta.
+# En el servidor de producción no se usa: ahí está `Dockerfile`, que no compila.
+FROM rust:1.100.1-trixie AS compilar
+WORKDIR /src
+COPY . .
+RUN cargo build --release --locked && cp target/release/coord-api /coord-api
+
+FROM scratch AS binario
+COPY --from=compilar /coord-api /coord-api
+
+FROM debian:trixie-slim AS base
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl tzdata \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM base
+COPY --from=compilar /coord-api /usr/local/bin/coord-api
+COPY docker/start.sh /app/start.sh
+# El volumen nuevo hereda este dueño (uid 33).
+RUN mkdir -p /data && chown www-data:www-data /data
+# DB_CONNECTION hace falta: sin ella el framework busca PostgreSQL.
+# El apagado cabe en el `stop_grace_period` de los compose; la espera de conexiones
+# inactivas supera los 2 minutos de Caddy, para que no reuse una ya cerrada.
+# Con una PC llena al tope, devolver la memoria al momento y abrir 3 conexiones la baja a la mitad.
+ENV APP_ENV=production \
+    APP_DEBUG=false \
+    APP_BASE_PATH=/app \
+    LOG_CHANNEL=stderr \
+    SERVER_HOST=0.0.0.0 \
+    SERVER_PORT=8080 \
+    SERVER_MAX_CONNECTIONS=256 \
+    SERVER_SHUTDOWN_TIMEOUT=8 \
+    SERVER_IDLE_TIMEOUT=150 \
+    MIMALLOC_PURGE_DELAY=0 \
+    DB_CONNECTION=sqlite \
+    DB_MAX_CONNECTIONS=3 \
+    DB_DATABASE=/data/database.sqlite \
+    COORD_VAPID_PATH=/data/vapid.json
+WORKDIR /app
+USER www-data
+EXPOSE 8080
+ENTRYPOINT ["sh", "/app/start.sh"]

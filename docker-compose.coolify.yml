@@ -9,6 +9,8 @@ services:
   api:
     build: ./api
     restart: unless-stopped
+    # El servidor termina los pedidos y el trabajo pendiente antes de cerrar.
+    stop_grace_period: 30s
     mem_limit: 256m
     logging: *logging
     environment:

@@ -8,8 +8,13 @@ x-logging: &logging
 
 services:
   api:
-    build: ./api
+    # Aquí se compila desde el código; producción descarga el programa publicado.
+    build:
+      context: ./api
+      dockerfile: Dockerfile.local
     restart: unless-stopped
+    # El servidor termina los pedidos y el trabajo pendiente antes de cerrar.
+    stop_grace_period: 30s
     mem_limit: 256m
     logging: *logging
     environment:
