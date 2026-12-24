@@ -1,4 +1,5 @@
 import { ClockAlert } from 'lucide-react';
+import { LongText } from '../components/LongText';
 import { ProgressBar } from '../components/ProgressBar';
 import { StationStatus, StatusTag } from '../components/Status';
 import { formatTime, timeAgo, toolName } from '../lib/format';
@@ -28,7 +29,7 @@ export function Agent({ station: s, host, tz, now }: { station: Station; host?: 
       <div className="min-w-0 break-words">
         <p className="text-sm font-semibold">{s.goal}</p>
         <p className="text-xs text-muted">{meta.join(' · ')}</p>
-        {s.note && <p className="line-clamp-1 text-xs" title={s.note}>{s.note}</p>}
+        {s.note && <LongText className="text-xs">{s.note}</LongText>}
       </div>
       <div className="self-center">
         <ProgressBar done={s.done} total={s.total} label={`Avance de ${s.section}: ${s.goal}`} />

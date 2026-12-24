@@ -2,6 +2,7 @@ import { Check, CheckCheck, ChevronRight, CircleCheck, MessageCircleQuestion, Si
 import { AnimatePresence } from 'motion/react';
 import { Button } from '../components/Button';
 import { Item } from '../components/Item';
+import { LongText } from '../components/LongText';
 import { StatusTag } from '../components/Status';
 import { timeAgo, toolName } from '../lib/format';
 import type { Card, Decision, Station } from '../lib/types';
@@ -106,8 +107,8 @@ function Important({ card, who }: { card: Card; who: string }) {
     <>
       <Star aria-hidden className="size-5 shrink-0 self-start text-accent" />
       <div className="min-w-0 flex-1 break-words">
-        <p className="line-clamp-2 font-semibold">{card.title}</p>
-        {card.summary && <p className="line-clamp-2 text-muted">{card.summary}</p>}
+        <p className="font-semibold">{card.title}</p>
+        {card.summary && <LongText className="text-muted">{card.summary}</LongText>}
         <p className="text-xs text-muted">{who}</p>
       </div>
       <Button

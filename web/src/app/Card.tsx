@@ -1,7 +1,7 @@
 import { clsx } from 'clsx';
 import { Check, Clock, ExternalLink, Star, Undo2 } from 'lucide-react';
-import { useState } from 'react';
 import { Button } from '../components/Button';
+import { LongText } from '../components/LongText';
 import { StatusTag } from '../components/Status';
 import { toast } from '../components/Toast';
 import { useMarkCards } from '../lib/api';
@@ -35,8 +35,6 @@ export function useRead() {
 /** `detail`: dos agentes usan la misma sección y hay que decir además herramienta y PC. */
 export function Card({ card, station, host, detail }: { card: CardData; station: Station; host?: Host; detail: boolean }) {
   const { read, unread, busy } = useRead();
-  const [open, setOpen] = useState(false);
-  const long = (card.summary?.length ?? 0) > 160;
   const isRead = card.read_at !== null;
   const who = [station.section, detail && toolName(station.tool), host?.name].filter(Boolean).join(' · ');
   const action = isRead ? 'Marcar sin leer' : 'Marcar como leída';
@@ -66,14 +64,7 @@ export function Card({ card, station, host, detail }: { card: CardData; station:
           <Icon aria-hidden className="size-4" />
         </Button>
       </div>
-      {card.summary && (
-        <p className={clsx('text-muted', long && !open && 'line-clamp-3')}>{card.summary}</p>
-      )}
-      {long && (
-        <Button variant="link" aria-expanded={open} onClick={() => setOpen(!open)} className="-my-2 self-start">
-          {open ? 'Ver menos' : 'Ver más'}
-        </Button>
-      )}
+      {card.summary && <LongText className="text-muted">{card.summary}</LongText>}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted [overflow-wrap:anywhere]">
         <span>{who}</span>
         {card.section && card.section !== station.section && <span>{card.section}</span>}
