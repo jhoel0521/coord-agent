@@ -42,7 +42,7 @@ La motivación está en `proposal.md` y el comportamiento en `specs/`. Lo que co
 
 ### 1. Tres piezas y un solo dominio
 
-`api` (Laravel, solo JSON), `web` (Astro con React como SPA, archivos estáticos servidos por Caddy) y `coord` (Rust, en cada PC). Caddy reenvía `/api/*` a la API, así el navegador ve un solo origen: sesión en cookie `HttpOnly`, sin CORS y sin claves en el navegador. Dos dominios separados obligarían a guardar un token en el navegador. Caddy manda `Content-Security-Policy: frame-ancestors 'none'`.
+`api` (Laravel para Rust, solo JSON), `web` (Astro con React como SPA, archivos estáticos servidos por Caddy) y `coord` (Rust, en cada PC). Caddy reenvía `/api/*` a la API, así el navegador ve un solo origen: sesión en cookie `HttpOnly`, sin CORS y sin claves en el navegador. Dos dominios separados obligarían a guardar un token en el navegador. Caddy manda `Content-Security-Policy: frame-ancestors 'none'`.
 
 `web` usa `typescript` ^6, porque `@astrojs/check` 0.9 no admite la 7, y su imagen se construye con Node 22.23.4 o posterior, que es lo que pide Astro.
 
@@ -98,7 +98,7 @@ Nada en la base ni en la API es propio de Claude. Lo que cambia por herramienta 
 
 ### 6. SQLite en un volumen, sin procesos de fondo
 
-Un contenedor con SQLite (`WAL`, `busy_timeout` de 5 s y transacciones `IMMEDIATE`, porque en SQLite `lockForUpdate` no hace nada). Lo vencido se limpia al atender cualquier pedido. La sesión de la persona va en una cookie cifrada y la caché en archivos, así que no hay tablas para eso. Todos son valores por defecto de `config/`, con PHP 8.4 o posterior, que es desde donde Laravel aplica `IMMEDIATE`. Son decenas de agentes, no miles; con PostgreSQL habría otro contenedor y otra copia que cuidar.
+Un contenedor con SQLite (`WAL`, `busy_timeout` de 5 s y transacciones `IMMEDIATE`, porque en SQLite `lockForUpdate` no hace nada). Lo vencido se limpia al atender cualquier pedido. La sesión de la persona va en una cookie cifrada y la caché en archivos, así que no hay tablas para eso. Todos van en la configuración de `src/config/`. Las transacciones de SQLite de `laravel-rust` ya empiezan con bloqueo de escritura, que equivale a `IMMEDIATE`. Son decenas de agentes, no miles; con PostgreSQL habría otro contenedor y otra copia que cuidar.
 
 ### 7. Reservas con vencimiento
 
@@ -133,16 +133,16 @@ El servidor no despierta a nadie. En Claude Code, la skill crea con `CronCreate`
 - Coolify pone el HTTPS y enruta el dominio a `web`. Caddy escucha en `:80` sin dominio y confía en las redes privadas; si no, cambiaría `X-Forwarded-Proto` a `http` y se perdería la IP que usa el límite de intentos.
 - La API confía solo en proxies de redes privadas, nunca en cualquiera, y toma como IP del cliente la primera pública contando desde la derecha. `verify_url` sale de `APP_URL`, no del pedido.
 - Límites por minuto: 5 contraseñas fallidas por IP, 10 `POST /login` por IP y 30 `POST /login/token` por `device_code`.
-- La API corre con FrankenPHP, no con el servidor de desarrollo de Laravel.
-- El volumen es `/data` y la base, `DB_DATABASE=/data/database.sqlite`. El arranque crea, solo si faltan, `/data/app_key`, que exporta como `APP_KEY`, y `/data/vapid.json` (`{ publicKey, privateKey }`), que la API lee de `config('coord.vapid_path')`; el `subject` es `APP_URL`. Si esas claves cambiaran en cada despliegue, se cerrarían las sesiones y se perderían los avisos activados. El usuario de PHP debe poder escribir en el volumen.
+- La API corre como el binario de release que publica GitHub Actions, no con `cargo run -- serve`.
+- El volumen es `/data` y la base, `DB_DATABASE=/data/database.sqlite`. El arranque crea, solo si faltan, `/data/app_key`, que exporta como `APP_KEY`, y `/data/vapid.json` (`{ publicKey, privateKey }`), que la API lee de `COORD_VAPID_PATH`; el `subject` es `APP_URL`. Si esas claves cambiaran en cada despliegue, se cerrarían las sesiones y se perderían los avisos activados. El usuario con el que corre la API debe poder escribir en el volumen.
 - El compose pasa a la API `APP_URL=https://${COORD_DOMAIN}`, `APP_ENV=production`, `APP_DEBUG=false`, `COORD_TZ` (zona horaria de la persona), `COORD_ADMIN_USER` y `COORD_ADMIN_PASSWORD=${SERVICE_PASSWORD_ADMIN}`, que genera Coolify. Es la única cuenta. La contraseña no tiene valor por defecto en el repositorio y, si llega vacía, nadie entra.
 
 ### 12. Puntos de unión entre grupos
 
 Los deja escritos el grupo 1, con respuestas vacías, para que nadie espere a nadie. También deja completos el esquema, los modelos, las rutas, la configuración y las dependencias: después solo los cambia quien coordina, a pedido.
 
-- **API, del grupo 2**: `App\Coord\Stations::resolve(Request): Station` valida `who` y responde 404 o 409. También son suyos `/status` y quitar un puesto o una credencial.
-- **API, del grupo 3**, en `App\Coord`: `Clock::current()` con `next($now)`, `quiet($at)` y `late($reportedAt, $status, $now)`; `Settings::all()` y `Settings::put($values)`; `Leases::sweep()`, que corre como middleware en cada pedido, y `Leases::releaseStation($station)`; `Notifier` con `decisionCreated($decision)`, `importantCard($card)`, `testKilled($reservation)` y `personIsBack()`. El grupo 2 llama a `personIsBack()` en cada reporte con la persona disponible y al guardar ajustes; sin un resumen pendiente, no hace nada. El reporte de las 08:00 dispara el resumen aunque llegue hasta 2 minutos antes, así que `personIsBack()` no vuelve a mirar la hora. `Notifier` envía después de confirmar la transacción y de responder, con 5 s como máximo.
+- **API, del grupo 2**: `coord::stations::resolve(&Credential, &Who) -> laravel::Result<Station>` valida `who` y responde 404 o 409. También son suyos `/status` y quitar un puesto o una credencial.
+- **API, del grupo 3**, en `coord`: `settings::reloj()` da el `Clock`, con `next(now)`, `quiet(at)` y `late(reported_at, status, now)`; `settings::all()` y `settings::put(clave, valor)`; `leases::sweep()`, que corre como middleware en cada pedido, y `leases::release_station(&station)`; `notifier` con `decision_created(&decision)`, `important_card(&card)`, `test_killed(&lease)` y `person_is_back()`. El grupo 2 llama a `person_is_back()` en cada reporte con la persona disponible y al guardar ajustes; sin un resumen pendiente, no hace nada. El reporte de las 08:00 dispara el resumen aunque llegue hasta 2 minutos antes, así que `person_is_back()` no vuelve a mirar la hora. `notifier` envía después de confirmar la transacción y de responder, con 5 s como máximo.
 - **Web**: `App` monta `Decisions({ board, filter })` y `Settings({ board, open, onClose })`; la página `/activar` monta `Activate({ code })`, con `Login` delante si no hay sesión. Un aviso push es `{ title, body, url, tag }`, con `url` `/?tab=decisiones` o `/?tab=tablero`, que `App` lee.
 - **Programa**: `identity::current() -> Result<Who>`, `http::post(ruta, json) -> Result<Value, Failure>` con `Failure::{Offline, Rejected { status, message }}`, `machine::sample() -> Machine` y `run::run(args) -> i32`.
 
@@ -156,11 +156,24 @@ Las reglas de uso están en `DESIGN.md` y los archivos, en `brand/` y `web/publi
 
 Cada proyecto es una sección aparte, en orden alfabético para que no salte de lugar: nombre, contadores, barra de avance, una fila por agente con su objetivo y su barra, y sus tres columnas. Nunca hay tarjetas de dos proyectos en una columna. La clave es `project`, así el mismo proyecto en dos PCs es una sola sección. Cada sección se puede plegar y el navegador lo recuerda. Arriba de todo queda solo lo que necesita a la persona, también separado por proyecto.
 
+### 15. La API usa Laravel para Rust
+
+Se usa `laravel-rust` 0.5.0 con Rust 1.99 o más, en vez de PHP. Motivos:
+
+- `coord` ya está en Rust: un solo lenguaje en el proyecto.
+- El servidor no necesita PHP ni Composer.
+
+Las fechas de la base conservan el formato de PHP (`2026-12-23 18:00:00`, en UTC, sin zona). SQLite compara fechas como texto, y las filas viejas tienen ese formato.
+
+Las migraciones llevan los mismos nombres de archivo que en PHP. Sobre una base hecha por PHP, `migrate` no corre nada.
+
+El binario se compila en GitHub Actions y se descarga con un SHA-256 fijo, porque el servidor de producción es compartido y no compila.
+
 ## Contrato de la API
 
-JSON en ambos sentidos. Fechas en ISO 8601 UTC. Errores: `{ "message": "…" }` en español, con 401, 403, 404, 409, 410, 422 o 429. `who` es `{ root, section, session }`. `host` es `{ os, ram_total_mb, ram_free_mb, cpu_threads, cpu_pct, temp_c }`, con `temp_c` en `null` si no hay sensor.
+JSON en ambos sentidos. Fechas en ISO 8601 UTC. Errores: `{ "message": "…" }` en español, con 401, 403, 404, 409, 410, 419, 422 o 429. `who` es `{ root, section, session }`. `host` es `{ os, ram_total_mb, ram_free_mb, cpu_threads, cpu_pct, temp_c }`, con `temp_c` en `null` si no hay sensor.
 
-`/api/v1/*` va en `routes/api.php`, sin sesión ni CSRF; `/api/ui/*` lleva el grupo `web`, con cookies, sesión y CSRF. Las pruebas de Laravel se saltan el control CSRF, así que se comprueba aparte, en la tarea 9.1.
+`/api/v1/*` va en `src/routes/api.rs`, sin sesión ni CSRF; `/api/ui/*` lleva el grupo `web`, con cookies, sesión y CSRF. Las pruebas de Laravel marcan sus pedidos como del mismo origen, así que el control CSRF se comprueba aparte, en la tarea 9.1.
 
 ### Agentes: `Authorization: Bearer <credencial>`
 

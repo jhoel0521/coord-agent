@@ -8,7 +8,7 @@ Compilar, correr `pnpm build` o abrir el navegador se hace por turnos, para no r
 
 ## 1. Base y puntos de unión
 
-Archivos de 1.1: `api/{database,routes,bootstrap,config}/`, `api/app/{Models,Providers}/`, `api/app/Http/Middleware/`, `api/.env.example`, `api/composer.*` y las firmas de `api/app/Coord/`. De 1.2: `web/{package.json,pnpm-lock.yaml,tsconfig.json}` y lo que nombra la tarea. De 1.3: `cli/Cargo.*`, las firmas de `cli/src/` y `skill/coord-agent/SKILL.md` provisional.
+Archivos de 1.1: `api/{database,src/routes,src/config,src/models,src/http/middleware}/`, `api/Cargo.*` y las firmas de `api/src/coord/`. De 1.2: `web/{package.json,pnpm-lock.yaml,tsconfig.json}` y lo que nombra la tarea. De 1.3: `cli/Cargo.*`, las firmas de `cli/src/` y `skill/coord-agent/SKILL.md` provisional.
 
 - [x] 1.1 API (agente 1): llevar el borrador a credenciales, solicitudes de login, puestos y sesiones, y declarar rutas, accesos y puntos de unión, con todas las columnas del contrato (también `machine_id`, `sub` y `example`), un contador de lecturas bajas por reserva, sin `unique` en el nombre de la PC, con PHP ^8.4, los valores de la decisión 6 en `config/` y sin el usuario de ejemplo del sembrador; verificar que `php artisan migrate:fresh` termina sin error y que `php artisan route:list` muestra cada ruta del contrato
 - [x] 1.2 Web (agente 3): `web/src/lib/{types,api}.ts`, colores y tipografías, `typescript` ^6 y `App` con el lugar de cada pantalla; verificar que `pnpm build` termina sin error
@@ -90,6 +90,22 @@ Archivos: `api/Dockerfile`, `api/docker/`, `web/Dockerfile`, `web/Caddyfile`, `w
 - [ ] 9.4 Conectar un agente real y comprobar con la persona la aprobación desde el celular
 - [ ] 9.5 Entregar la línea que los agentes detenidos necesitan para sumarse; verificar que un agente nuevo de la primera PC se conecta solo con esa línea
 - [ ] 9.6 Comprobar con la persona un aviso push en su celular
+
+## 10. Migración a Laravel para Rust (api/)
+
+Las tareas marcadas con [x] de los grupos 1 a 8 se hicieron con la versión PHP de `api/`. Esta sección las vuelve a hacer en Rust.
+
+- [ ] 10.1 Poner el proyecto Rust en `api/` y retirar el PHP en un commit aparte; verificar que GitHub Actions compila el binario de release y que el servidor no compila nada
+- [x] 10.2 Migraciones con los mismos nombres de archivo, tablas, columnas, índices y cascadas que PHP; verificar que `migrate` sobre una copia de una base hecha por PHP no corre nada
+- [x] 10.3 Fechas como `jiff::civil::DateTime` en UTC, con el formato de PHP; verificar con filas escritas por PHP en un filtro de `expires_at`, en un orden y en `decisions` con microsegundos
+- [x] 10.4 Respuestas y errores iguales: `{"message": …}` en español también en `/api/ui` sin `Accept`, 419 en CSRF, 422 con JSON mal formado, 262144 bytes como máximo y sin CORS; verificar con `curl`
+- [x] 10.5 Límites de `Throttle` y `Retry-After` como en PHP; `trust_proxies` solo con redes privadas; `TrustHosts` con 127.0.0.1 y localhost; verificar con una prueba de cada límite
+- [x] 10.6 `updated_at` como en PHP: no cambia al leer una tarjeta, al cambiar solo de posición ni al retirar una tarjeta; verificar con pruebas
+- [x] 10.7 Portar las pruebas de PHP de cada parte y correrlas una por una con `cargo test --test <parte>`; verificar que pasan sin aflojar ninguna
+- [x] 10.8 Comparar la API de PHP y la de Rust con las mismas peticiones; verificar que el JSON, los códigos y los mensajes son iguales
+  - Diferencias aceptadas: `/api/ui` rechaza cuerpos de más de 256 KB; `host` sin campos conocidos da 200 y no 500; `ram_mb` y `cpu_threads` con `true` valen 1 al decidir la cola.
+- [x] 10.9 Ensayo con los mismos datos: PHP llena la base, Rust arranca sobre ella y PHP vuelve a abrirla; verificar que ninguna fila cambia y que una fila alterada a propósito se detecta
+- [ ] 10.10 Publicar y verificar en producción que los puestos, tarjetas y credenciales siguen ahí
 
 ## Workflow follow-up
 

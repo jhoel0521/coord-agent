@@ -12,7 +12,7 @@ A single board where your AI agents report progress and ask you for decisions, a
 
 ## How it works
 
-- `api/` (Laravel, SQLite) and `web/` (Astro, React) run on your server under one domain.
+- `api/` (Laravel for Rust, SQLite) and `web/` (Astro, React) run on your server under one domain.
 - `coord` (Rust) runs on each PC. Agents use it, guided by the `coord-agent` skill.
 - You approve each PC once, then read reports and answer questions from the browser or your phone.
 - Agents do not step on each other: they check `coord status` and claim a task (a report with it in progress) before starting it.
@@ -112,12 +112,12 @@ Try the production images at `http://localhost:8080` (user `admin`):
 COORD_ADMIN_PASSWORD=choose-one docker compose up --build
 ```
 
-Or run each part, each in its own terminal, starting from the repository root. API (set `COORD_ADMIN_PASSWORD` in `.env` before `serve`):
+Or run each part, each in its own terminal, starting from the repository root. API, with Rust 1.99 or later (set `COORD_ADMIN_PASSWORD` in `.env` before `serve`):
 
 ```sh
-cd api && composer install && cp .env.example .env && php artisan key:generate
-touch database/database.sqlite && php artisan migrate
-php artisan serve
+cd api && cp .env.example .env && cargo run -- key:generate
+cargo run -- migrate
+cargo run -- serve
 ```
 
 Web:
@@ -132,7 +132,7 @@ Program:
 cd cli && cargo build
 ```
 
-Checks: `php artisan test`, `pnpm build`, `cargo test`.
+Checks: `cargo fmt`, `cargo clippy` and `cargo test` in `api/`; `pnpm build`; `cargo test` in `cli/`.
 
 ## License
 

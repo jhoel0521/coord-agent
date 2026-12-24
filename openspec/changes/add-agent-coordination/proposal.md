@@ -37,7 +37,7 @@ Ninguna: el proyecto es nuevo.
 
 ## Impact
 
-- **Repositorio público nuevo** con `api/` (Laravel), `web/` (Astro y React), `cli/` (Rust) y `skill/`. No lleva claves, direcciones de servidores ni nombres de otros proyectos.
-- **Servidor compartido con aplicaciones en producción**: dos contenedores con límite de memoria. El programa en Rust no se compila ahí.
+- **Repositorio público nuevo** con `api/` (Laravel para Rust), `web/` (Astro y React), `cli/` (Rust) y `skill/`. No lleva claves, direcciones de servidores ni nombres de otros proyectos.
+- **Servidor compartido con aplicaciones en producción**: dos contenedores con límite de memoria. Ningún programa en Rust se compila ahí: el binario de la API sale de GitHub Actions.
 - **Cada PC**: el programa `coord`, la carpeta `~/.coord` y la skill en las carpetas de los agentes.
 - **Código previo**: `api/` tiene un borrador de tablas, modelos, horario y reservas escrito antes de esta propuesta. Se ajusta a ella; lo que no encaje se reemplaza.

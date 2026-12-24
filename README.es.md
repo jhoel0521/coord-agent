@@ -12,7 +12,7 @@ Un solo tablero donde sus agentes de IA reportan avances y le piden decisiones, 
 
 ## Cómo funciona
 
-- `api/` (Laravel, SQLite) y `web/` (Astro, React) corren en su servidor con un solo dominio.
+- `api/` (Laravel para Rust, SQLite) y `web/` (Astro, React) corren en su servidor con un solo dominio.
 - `coord` (Rust) corre en cada PC. Los agentes lo usan guiados por la skill `coord-agent`.
 - Usted aprueba cada PC una vez y después lee los reportes y responde desde el navegador o el celular.
 - Los agentes no se pisan: miran `coord status` y apartan la tarea (un reporte con ella en marcha) antes de empezarla.
@@ -110,12 +110,12 @@ Para probar las imágenes de producción en `http://localhost:8080` (usuario `ad
 COORD_ADMIN_PASSWORD=elija-una docker compose up --build
 ```
 
-O cada parte por separado, cada una en su terminal y desde la raíz del repositorio. API (ponga `COORD_ADMIN_PASSWORD` en `.env` antes de `serve`):
+O cada parte por separado, cada una en su terminal y desde la raíz del repositorio. API, con Rust 1.99 o más (ponga `COORD_ADMIN_PASSWORD` en `.env` antes de `serve`):
 
 ```sh
-cd api && composer install && cp .env.example .env && php artisan key:generate
-touch database/database.sqlite && php artisan migrate
-php artisan serve
+cd api && cp .env.example .env && cargo run -- key:generate
+cargo run -- migrate
+cargo run -- serve
 ```
 
 Web:
@@ -130,7 +130,7 @@ Programa:
 cd cli && cargo build
 ```
 
-Comprobaciones: `php artisan test`, `pnpm build`, `cargo test`.
+Comprobaciones: `cargo fmt`, `cargo clippy` y `cargo test` en `api/`; `pnpm build`; `cargo test` en `cli/`.
 
 ## Licencia
 
