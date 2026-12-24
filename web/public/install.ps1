@@ -4,7 +4,7 @@
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-    $version = 'v0.1.0'
+    $version = 'v0.2.0'
     $base = "https://github.com/jhoel0521/coord-agent/releases/download/$version"
     $asset = 'coord-windows-x86_64.exe'
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
