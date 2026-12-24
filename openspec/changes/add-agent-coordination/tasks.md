@@ -95,7 +95,7 @@ Archivos: `api/Dockerfile`, `api/docker/`, `web/Dockerfile`, `web/Caddyfile`, `w
 
 Las tareas marcadas con [x] de los grupos 1 a 8 se hicieron con la versión PHP de `api/`. Esta sección las vuelve a hacer en Rust.
 
-- [ ] 10.1 Poner el proyecto Rust en `api/` y retirar el PHP en un commit aparte; verificar que GitHub Actions compila el binario de release y que el servidor no compila nada
+- [x] 10.1 Poner el proyecto Rust en `api/` y retirar el PHP en un commit aparte; verificar que GitHub Actions compila el binario de release y que el servidor no compila nada
 - [x] 10.2 Migraciones con los mismos nombres de archivo, tablas, columnas, índices y cascadas que PHP; verificar que `migrate` sobre una copia de una base hecha por PHP no corre nada
 - [x] 10.3 Fechas como `jiff::civil::DateTime` en UTC, con el formato de PHP; verificar con filas escritas por PHP en un filtro de `expires_at`, en un orden y en `decisions` con microsegundos
 - [x] 10.4 Respuestas y errores iguales: `{"message": …}` en español también en `/api/ui` sin `Accept`, 419 en CSRF, 422 con JSON mal formado, 262144 bytes como máximo y sin CORS; verificar con `curl`
@@ -105,7 +105,7 @@ Las tareas marcadas con [x] de los grupos 1 a 8 se hicieron con la versión PHP 
 - [x] 10.8 Comparar la API de PHP y la de Rust con las mismas peticiones; verificar que el JSON, los códigos y los mensajes son iguales
   - Diferencias aceptadas: `/api/ui` rechaza cuerpos de más de 256 KB; `host` sin campos conocidos da 200 y no 500; `ram_mb` y `cpu_threads` con `true` valen 1 al decidir la cola.
 - [x] 10.9 Ensayo con los mismos datos: PHP llena la base, Rust arranca sobre ella y PHP vuelve a abrirla; verificar que ninguna fila cambia y que una fila alterada a propósito se detecta
-- [ ] 10.10 Publicar y verificar en producción que los puestos, tarjetas y credenciales siguen ahí
+- [x] 10.10 Publicar y verificar en producción que los puestos, tarjetas y credenciales siguen ahí
 
 ## Workflow follow-up
 
