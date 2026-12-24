@@ -1,0 +1,34 @@
+//! La persona (la web), con sesión por cookie y CSRF.
+use laravel::prelude::*;
+
+use crate::http::handlers::human::{board, card, decision, host, lease, login, push, session, settings};
+use crate::http::middleware::person::person;
+
+pub fn routes(route: &mut Router) {
+    route.prefix("/api/ui").group(|route| {
+        route.get("/session", session::show);
+        route.post("/login", session::store);
+        route.post("/logout", session::destroy);
+
+        route.middleware(person).group(|route| {
+            route.get("/board", board::show);
+            route.post("/cards/read", card::read);
+
+            route.post("/decisions/{id}/answer", decision::answer);
+            route.delete("/decisions/{id}", decision::destroy);
+
+            route.get("/logins/{user_code}", login::show);
+            route.post("/logins/{user_code}", login::update);
+
+            route.put("/settings", settings::update);
+            route.patch("/hosts/{id}", host::update);
+            route.delete("/credentials/{id}", host::destroy_credential);
+            route.delete("/stations/{id}", host::destroy_station);
+            route.delete("/leases/{id}", lease::destroy);
+
+            route.post("/push", push::store);
+            route.delete("/push", push::destroy);
+            route.post("/push/test", push::test);
+        });
+    });
+}
