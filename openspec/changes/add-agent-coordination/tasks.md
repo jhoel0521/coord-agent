@@ -84,9 +84,9 @@ Archivos: `api/Dockerfile`, `api/docker/`, `web/Dockerfile`, `web/Caddyfile`, `w
 ## 9. Integración y producción (coordinador)
 
 
-- [ ] 9.1 Correr todas las pruebas y levantar las dos imágenes en local con la configuración de producción; verificar inicio de sesión, login por terminal, reporte, decisión y reserva de punta a punta, y que con `curl` un `POST` a `/api/ui` sin `X-XSRF-TOKEN` recibe 419
+- [x] 9.1 Correr todas las pruebas y levantar las dos imágenes en local con la configuración de producción; verificar inicio de sesión, login por terminal, reporte, decisión y reserva de punta a punta, y que con `curl` un `POST` a `/api/ui` sin `X-XSRF-TOKEN` recibe 419
 - [ ] 9.2 Desplegar la versión completa en Coolify; verificar HTTPS, inicio de sesión, que los datos sobreviven a un segundo despliegue y que un `X-Forwarded-For` inventado no evita el límite de intentos
-- [ ] 9.3 Instalar en la primera PC la skill y el `coord` compilado en ella con la skill final; verificar contra producción dos `coord run` a la vez, un comando que falla y un `coord` que muere
+- [x] 9.3 Instalar en la primera PC la skill y el `coord` compilado en ella con la skill final; verificar contra producción dos `coord run` a la vez, un comando que falla y un `coord` que muere
 - [ ] 9.4 Conectar un agente real y comprobar con la persona la aprobación desde el celular
 - [ ] 9.5 Entregar la línea que los agentes detenidos necesitan para sumarse; verificar que un agente nuevo de la primera PC se conecta solo con esa línea
 - [ ] 9.6 Comprobar con la persona un aviso push en su celular
