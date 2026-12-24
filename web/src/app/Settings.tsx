@@ -238,6 +238,18 @@ const help: Partial<Record<PushState, string>> = {
   blocked: 'Los avisos están bloqueados para este sitio. Toque el candado junto a la dirección, permita las notificaciones y vuelva a entrar a Ajustes.',
 };
 
+/** Qué decirle a la persona según por qué falló. */
+function pushProblem(kind: 'on' | 'off', cause: unknown): string {
+  const name = cause instanceof Error ? cause.name : '';
+  if (name === 'ApiError') return (cause as Error).message;
+  if (kind === 'on') {
+    if (name === 'NotAllowedError') return help.blocked!;
+    if ('brave' in navigator) return 'Brave trae los avisos bloqueados. Active «Usar servicios de Google para mensajes push» en Ajustes → Privacidad y seguridad, cierre Brave y vuelva a tocar «Activar avisos»; si sigue igual, pruebe otra red.';
+    if (name === 'AbortError') return 'Esta red no deja pasar los avisos. Pruebe con los datos del celular u otro wifi; si sigue igual, abra el tablero en Chrome.';
+  }
+  return `El navegador no pudo ${kind === 'on' ? 'activar' : 'desactivar'} los avisos. Revise su conexión y vuelva a intentarlo.`;
+}
+
 function Notifications({ pushKey }: { pushKey: string }) {
   const register = usePushSubscribe();
   const unregister = usePushUnsubscribe();
@@ -256,10 +268,9 @@ function Notifications({ pushKey }: { pushKey: string }) {
     try {
       await action();
     } catch (cause) {
-      // Los errores del navegador vienen en inglés.
-      setError(cause instanceof Error && cause.name === 'ApiError'
-        ? cause.message
-        : `El navegador no pudo ${kind === 'on' ? 'activar' : 'desactivar'} los avisos. Revise su conexión y vuelva a intentarlo.`);
+      // El nombre técnico queda solo en la consola.
+      console.warn('Avisos:', cause);
+      setError(pushProblem(kind, cause));
     }
     await refresh();
     setBusy(null);
