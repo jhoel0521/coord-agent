@@ -321,7 +321,7 @@ fn finds_cmd_scripts() {
     pc.write("prueba.cmd", "@echo desde-cmd %1\r\n@exit /b 3\r\n");
     let done = pc.run(&["--ram", "100M", "--", &pc.path("prueba"), "ok"]);
     assert_eq!((done.code, done.out.trim()), (3, "desde-cmd ok"), "{}", done.err);
-    let done = pc.run(&["--ram", "100M", "--", "pnpm", "--version"]);
+    let done = pc.run(&["--ram", "100M", "--", "npm", "--version"]);
     assert_eq!(done.code, 0, "{}", done.err);
     assert!(done.out.starts_with(|c: char| c.is_ascii_digit()), "{}", done.out);
 }
