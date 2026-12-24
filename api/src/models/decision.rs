@@ -26,6 +26,8 @@ pub struct Decision {
     pub options: Json<Vec<Opcion>>,
     #[default]
     pub urgent: bool,
+    #[default]
+    pub multiple: bool,
     pub answer: Option<String>,
     #[serde(serialize_with = "fecha::ser_opt")]
     pub answered_at: Option<DateTime>,

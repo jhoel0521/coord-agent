@@ -246,13 +246,14 @@ async fn datos_del_tablero(app: Application) -> laravel::Result<()> {
     let esperado = [
         format!(r#"{{"now":{fecha},"tz":"America/Lima","updated_at":{fecha},"push_key":null,"#),
         r#""clock":{"quiet":false,"mode":"auto","quiet_from":"22:00","quiet_to":"08:00","next":"2026-12-23T19:30:00.000000Z"},"#.to_string(),
+        r#""settings":{"project_order":[]},"#.to_string(),
         format!(r#""stations":[{{"id":{s},"host_id":{h},"project":"demo-app","root":"/demo-app","section":"api","tool":"claude-code","#),
         r#""provider":null,"model":null,"profile":null,"branch":null,"goal":"MVP","status":"working","note":null,"#.to_string(),
         format!(r#""done":12,"total":30,"reported_at":{fecha},"late":false}}],"#),
         format!(r#""cards":[{{"id":{},"station_id":{s},"col":"doing","important":true,"title":"Título/ñ","summary":null,"#, card.id),
         format!(r#""section":null,"eta":null,"ref":"https://example.com/1","read_at":null,"updated_at":{fecha}}}],"#),
         format!(r#""decisions":[{{"id":{},"station_id":{s},"question":"¿Sí?","context":null,"example":null,"#, decision.id),
-        r#""options":[{"label":"Sí","detail":null,"recommended":true}],"urgent":false,"answer":"Sí","#.to_string(),
+        r#""options":[{"label":"Sí","detail":null,"recommended":true}],"urgent":false,"multiple":false,"answer":"Sí","#.to_string(),
         format!(r#""answered_at":"2026-12-23T19:05:00.000001Z","result":null,"applied_at":null,"created_at":{fecha}}}],"#),
         format!(r#""hosts":[{{"id":{h},"name":"PC-1","os":"linux","ram_total_mb":64000,"ram_free_mb":60000,"cpu_threads":32,"#),
         format!(r#""cpu_pct":5,"temp_c":40.5,"margin_mb":3072,"max_temp":85,"seen_at":{fecha},"#),
@@ -710,6 +711,36 @@ async fn con_los_topes_de_una_pc_llega_entero(app: Application) -> laravel::Resu
     assert_eq!(json["cards"].as_array().map(Vec::len), Some(11_200));
     assert_eq!(json["hosts"].as_array().map(Vec::len), Some(1));
     assert!(json["leases"].as_array().is_some_and(Vec::is_empty));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn trae_el_orden_de_proyectos_y_las_preguntas_multiples(app: Application) -> laravel::Result<()> {
+    let station = puesto(pc("tok").await?.id, "api").await?;
+    create!(Decision {
+        station_id: station.id,
+        key: "k",
+        question: "¿Cuáles?",
+        options: vec![Opcion {
+            label: "A".into(),
+            detail: None,
+            recommended: false
+        }],
+        multiple: true,
+    })
+    .await?;
+    assert_eq!(tablero(&app).await?["settings"], json!({ "project_order": [] }));
+
+    app.put("/api/ui/project-order")
+        .with_session(sesion().await?)
+        .json(json!({ "projects": ["demo-app", "otro"] }))
+        .await
+        .assert_ok();
+
+    let tablero = tablero(&app).await?;
+    assert_eq!(tablero["settings"], json!({ "project_order": ["demo-app", "otro"] }));
+    assert_eq!(filas(&tablero, "decisions")[0]["multiple"], true);
 
     Ok(())
 }

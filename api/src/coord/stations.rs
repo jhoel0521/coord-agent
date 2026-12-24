@@ -104,6 +104,8 @@ pub struct DecisionInput {
     pub options: Vec<OptionInput>,
     #[validate(PhpBool)]
     pub urgent: Sometimes<bool>,
+    #[validate(PhpBool)]
+    pub multiple: Sometimes<bool>,
 }
 
 #[derive(Serialize)]
@@ -260,6 +262,12 @@ pub async fn ask(station: &Station, input: &DecisionInput) -> laravel::Result<(D
         })
         .collect();
     let urgent = matches!(input.urgent, Sometimes::Present(true));
+    let multiple = matches!(input.multiple, Sometimes::Present(true));
+    abortar_si(
+        multiple && options.is_empty(),
+        422,
+        "Una pregunta de varias respuestas necesita opciones. Agréguelas o quite «multiple».",
+    )?;
 
     let old = Decision::query()
         .filter(Decision::station_id.eq(station.id))
@@ -272,6 +280,7 @@ pub async fn ask(station: &Station, input: &DecisionInput) -> laravel::Result<(D
         && old.context == input.context
         && old.example == input.example
         && old.options.0 == options
+        && old.multiple == multiple
     {
         if old.applied_at.is_none() {
             update!(old { urgent: urgent }).await?;
@@ -304,6 +313,7 @@ pub async fn ask(station: &Station, input: &DecisionInput) -> laravel::Result<(D
         example: input.example.clone(),
         options: Json(options),
         urgent: urgent,
+        multiple: multiple,
     })
     .await?;
 

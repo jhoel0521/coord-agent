@@ -22,6 +22,12 @@ struct Cabecera {
     updated_at: Option<DateTime>,
     push_key: Option<serde_json::Value>,
     clock: ClockView,
+    settings: SettingsView,
+}
+
+#[derive(Serialize)]
+struct SettingsView {
+    project_order: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -91,6 +97,7 @@ struct DecisionView {
     #[db(json)]
     options: Vec<Opcion>,
     urgent: bool,
+    multiple: bool,
     answer: Option<String>,
     #[serde(serialize_with = "fecha::ser_opt")]
     answered_at: Option<DateTime>,
@@ -203,6 +210,9 @@ pub async fn show(_request: Request) -> laravel::Result<Response> {
             quiet_to: ajustes.quiet_to,
             next: fecha::desde(clock.next(now)),
         },
+        settings: SettingsView {
+            project_order: ajustes.project_order,
+        },
     };
     let mut inicio = serde_json::to_string(&cabecera)?;
     inicio.pop();
@@ -292,6 +302,7 @@ pub async fn show(_request: Request) -> laravel::Result<Response> {
                     "example",
                     "options",
                     "urgent",
+                    "multiple",
                     "answer",
                     "answered_at",
                     "result",

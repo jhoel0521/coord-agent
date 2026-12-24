@@ -100,6 +100,7 @@ const ORDEN: &[&str] = &[
     "decisions.*.options.*.detail",
     "decisions.*.options.*.recommended",
     "decisions.*.urgent",
+    "decisions.*.multiple",
     "who.root",
     "who.section",
     "who.session",

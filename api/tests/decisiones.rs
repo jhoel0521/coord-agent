@@ -397,3 +397,178 @@ async fn el_reporte_usa_las_mismas_reglas(app: Application) -> laravel::Result<(
 
     Ok(())
 }
+
+/// La pregunta `id` como la ve la web.
+async fn en_tablero(app: &Application, id: i64) -> laravel::Result<Value> {
+    let tablero = app
+        .get("/api/ui/board")
+        .with_session(&sesion().await?)
+        .await
+        .assert_ok()
+        .json();
+    let preguntas = tablero["decisions"].as_array().cloned().unwrap_or_default();
+
+    Ok(preguntas
+        .into_iter()
+        .find(|d| d["id"] == id)
+        .expect("la pregunta en el tablero"))
+}
+
+/// El cuerpo de un reporte del puesto `api` con esas preguntas.
+fn reporte_con(decisiones: Value) -> Value {
+    json!({ "who": quien(WHO, "s1"), "status": "working", "done": 0, "total": 0, "cards": [],
+        "host": app::testing::muestra(), "decisions": decisiones })
+}
+
+#[laravel::test]
+async fn un_agente_anterior_pregunta_de_una_sola_opcion(app: Application) -> laravel::Result<()> {
+    preparar().await?;
+    let id = preguntar(&app, json!({})).await?;
+    assert!(!Decision::find(id).await?.expect("la pregunta").multiple);
+    assert_eq!(en_tablero(&app, id).await?["multiple"], false);
+    // Un toque basta y queda respondida.
+    responder(&app, id, "A").await?;
+    let vista = en_tablero(&app, id).await?;
+    assert_eq!(vista["answer"], "A");
+    assert!(vista["answered_at"].is_string());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn varias_opciones_llegan_una_por_renglon_y_se_pueden_cambiar(app: Application) -> laravel::Result<()> {
+    preparar().await?;
+    let id = preguntar(&app, json!({ "multiple": true })).await?;
+    assert_eq!(en_tablero(&app, id).await?["multiple"], true);
+
+    responder(&app, id, "A\nB").await?;
+    assert_eq!(respuestas(&app, quien(WHO, "s1")).await[0]["answer"], "A\nB");
+    assert_eq!(en_tablero(&app, id).await?["answer"], "A\nB");
+
+    responder(&app, id, "B\ny algo más").await?;
+    assert_eq!(respuestas(&app, quien(WHO, "s1")).await[0]["answer"], "B\ny algo más");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sin_elegir_ni_escribir_no_se_responde(app: Application) -> laravel::Result<()> {
+    preparar().await?;
+    let id = preguntar(&app, json!({ "multiple": true })).await?;
+    for vacia in ["", " \n "] {
+        app.post(format!("/api/ui/decisions/{id}/answer"))
+            .json(json!({ "answer": vacia }))
+            .with_session(&sesion().await?)
+            .await
+            .assert_status(422);
+    }
+    assert!(Decision::find(id).await?.expect("la pregunta").answered_at.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn una_multiple_ya_aplicada_no_se_cambia(app: Application) -> laravel::Result<()> {
+    preparar().await?;
+    let id = preguntar(&app, json!({ "multiple": true })).await?;
+    responder(&app, id, "A\nB").await?;
+    let visto = respuestas(&app, quien(WHO, "s1")).await[0]["answered_at"].clone();
+    agente(
+        &app,
+        &format!("decisions/{id}/applied"),
+        "tok",
+        json!({ "who": quien(WHO, "s1"), "result": "Hechas las dos", "answered_at": visto }),
+    )
+    .await
+    .assert_ok();
+
+    app.post(format!("/api/ui/decisions/{id}/answer"))
+        .json(json!({ "answer": "A" }))
+        .with_session(&sesion().await?)
+        .await
+        .assert_status(409)
+        .assert_exact_json(json!({ "message": "El agente ya aplicó esta respuesta y no se puede cambiar." }));
+    assert_eq!(
+        Decision::find(id).await?.and_then(|d| d.answer).as_deref(),
+        Some("A\nB")
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn cambiar_la_marca_es_otra_pregunta(app: Application) -> laravel::Result<()> {
+    preparar().await?;
+    let una = preguntar(&app, json!({})).await?;
+    responder(&app, una, "A").await?;
+    // Decir `false` es lo mismo que no decir nada.
+    assert_eq!(preguntar(&app, json!({ "multiple": false })).await?, una);
+
+    let varias = preguntar(&app, json!({ "multiple": true })).await?;
+    assert_ne!(varias, una);
+    assert!(respuestas(&app, quien(WHO, "s1")).await.is_empty());
+    assert_eq!(preguntar(&app, json!({ "multiple": true })).await?, varias);
+    assert_ne!(preguntar(&app, json!({})).await?, varias);
+    assert_eq!(Decision::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn varias_respuestas_sin_opciones_se_rechaza(app: Application) -> laravel::Result<()> {
+    preparar().await?;
+    let mensaje =
+        json!({ "message": "Una pregunta de varias respuestas necesita opciones. Agréguelas o quite «multiple»." });
+    let mala = pregunta(json!({ "multiple": true, "options": [] }));
+
+    agente(&app, "decisions", "tok", mala.clone())
+        .await
+        .assert_status(422)
+        .assert_exact_json(mensaje.clone());
+    let mut suelta = mala;
+    suelta.as_object_mut().expect("objeto").remove("who");
+    agente(&app, "report", "tok", reporte_con(json!([suelta])))
+        .await
+        .assert_status(422)
+        .assert_exact_json(mensaje);
+    assert_eq!(Decision::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn el_reporte_tambien_acepta_la_marca(app: Application) -> laravel::Result<()> {
+    preparar().await?;
+    let pregunta = json!({ "key": "k", "question": "¿Cuáles?", "options": [{ "label": "A" }], "multiple": true });
+    agente(&app, "report", "tok", reporte_con(json!([pregunta])))
+        .await
+        .assert_ok();
+    let guardada = Decision::query().first().await?.expect("la pregunta");
+    assert!(guardada.multiple);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn una_opcion_queda_en_un_solo_renglon(app: Application) -> laravel::Result<()> {
+    preparar().await?;
+    let opciones = json!([{ "label": "uno\r\ndos" }, { "label": "tres\u{2028}cuatro" }]);
+    let etiquetas = |d: &Decision| d.options.0.iter().map(|o| o.label.clone()).collect::<Vec<_>>();
+
+    let id = preguntar(&app, json!({ "options": opciones.clone() })).await?;
+    let guardada = Decision::find(id).await?.expect("la pregunta");
+    assert_eq!(etiquetas(&guardada), ["uno dos", "tres cuatro"]);
+
+    let pregunta = json!({ "key": "k", "question": "¿Cuáles?", "options": opciones, "multiple": true });
+    agente(&app, "report", "tok", reporte_con(json!([pregunta])))
+        .await
+        .assert_ok();
+    let guardada = Decision::query()
+        .filter(Decision::key.eq("k"))
+        .first()
+        .await?
+        .expect("la pregunta");
+    assert_eq!(etiquetas(&guardada), ["uno dos", "tres cuatro"]);
+
+    Ok(())
+}

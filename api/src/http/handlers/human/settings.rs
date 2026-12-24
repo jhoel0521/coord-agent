@@ -4,7 +4,15 @@ use laravel::prelude::{IntoResponse, Json, Request, Response};
 use serde_json::{Value, json};
 
 use crate::coord::aviso::abortar_si;
-use crate::coord::{notifier, settings};
+use crate::coord::{leases, notifier, settings};
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct Orden {
+    // Sin `required`: la lista vacía quita el orden.
+    #[validate(present, max_items(50), distinct, each(required, max_length(255)))]
+    pub projects: Vec<String>,
+}
 
 pub async fn update(request: Request) -> laravel::Result<Response> {
     let input: Value = request.parse()?;
@@ -40,6 +48,17 @@ pub async fn update(request: Request) -> laravel::Result<Response> {
     }
 
     Ok(Json(data).into_response())
+}
+
+pub async fn project_order(request: Request) -> laravel::Result<Response> {
+    let Orden { projects }: Orden = request.validate().await?;
+    db::transaction(async |_| {
+        settings::put("project_order", json!(projects)).await?;
+        leases::advance_waiting().await
+    })
+    .await?;
+
+    Ok(Json(json!({ "project_order": projects })).into_response())
 }
 
 /// `date_format:H:i`: dos cifras cada parte.

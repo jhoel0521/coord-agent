@@ -21,6 +21,7 @@ pub fn routes(route: &mut Router) {
             route.post("/logins/{user_code}", login::update);
 
             route.put("/settings", settings::update);
+            route.put("/project-order", settings::project_order);
             route.patch("/hosts/{id}", host::update);
             route.delete("/credentials/{id}", host::destroy_credential);
             route.delete("/stations/{id}", host::destroy_station);

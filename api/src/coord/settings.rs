@@ -12,6 +12,8 @@ pub struct Settings {
     pub quiet_from: String,
     pub quiet_to: String,
     pub digest_due: bool,
+    /// Los proyectos que pasan primero en la cola, en orden.
+    pub project_order: Vec<String>,
 }
 
 impl Default for Settings {
@@ -21,6 +23,7 @@ impl Default for Settings {
             quiet_from: "22:00".into(),
             quiet_to: "08:00".into(),
             digest_due: false,
+            project_order: Vec::new(),
         }
     }
 }
@@ -37,6 +40,9 @@ pub async fn all() -> laravel::Result<Settings> {
             ("quiet_from", Value::String(v)) => settings.quiet_from = v,
             ("quiet_to", Value::String(v)) => settings.quiet_to = v,
             ("digest_due", Value::Bool(v)) => settings.digest_due = v,
+            ("project_order", Value::Array(v)) => {
+                settings.project_order = v.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+            }
             _ => {}
         }
     }

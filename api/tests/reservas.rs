@@ -98,7 +98,9 @@ async fn con_lugar_empieza_y_actualiza_la_pc(app: Application) -> laravel::Resul
     latir_en(&app, "1", lease_id, 100, json!({ "temp_c": null, "ram_free_mb": 9000 }))
         .await
         .assert_ok()
-        .assert_exact_json(json!({ "status": "running", "reason": null, "position": null, "kill": false }));
+        .assert_exact_json(
+            json!({ "status": "running", "reason": null, "position": null, "kill": false, "waiting": 0 }),
+        );
     let host = Host::query().first().await?.expect("la PC");
     assert_eq!((host.ram_free_mb, host.temp_c), (Some(9000), None));
     let lease = reserva(lease_id).await?;
@@ -861,6 +863,238 @@ async fn veinte_a_la_vez_dejan_una_sola_en_marcha(app: Application) -> laravel::
         );
         Lease::query().delete().await?;
     }
+
+    Ok(())
+}
+
+/// Un puesto `proyecto` en la PC de `equipo`; la sección se llama igual.
+async fn proyecto(host_id: i64, nombre: &str) -> laravel::Result<()> {
+    create!(Station {
+        host_id,
+        root: "/demo-app",
+        section: nombre,
+        project: nombre,
+        goal: "MVP",
+        tool: "claude-code",
+        session: "s1",
+    })
+    .await?;
+
+    Ok(())
+}
+
+/// Una prueba pesada del puesto `seccion`.
+async fn pide(app: &Application, token: &str, seccion: &str) -> i64 {
+    let body = json!({ "who": who(seccion), "label": seccion, "ram_mb": 4096, "cpu": 1, "host": muestra(json!({})) });
+
+    id(&agente(app, "leases", token, body).await)
+}
+
+/// Una PC con una prueba en marcha y los puestos `uno`, `dos` y `tres`.
+async fn ocupada(app: &Application, token: &str) -> laravel::Result<i64> {
+    let station = equipo(app, token).await?;
+    for nombre in ["uno", "dos", "tres"] {
+        proyecto(station.host_id, nombre).await?;
+    }
+
+    Ok(pide(app, token, "api").await)
+}
+
+async fn lugar(id: i64) -> laravel::Result<Option<i64>> {
+    Ok(reserva(id).await?.position)
+}
+
+async fn ordenar(app: &Application, proyectos: Value) -> laravel::Result<()> {
+    app.put("/api/ui/project-order")
+        .with_session(sesion().await?)
+        .json(json!({ "projects": proyectos }))
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+/// Atrasa la llegada: esperar de verdad vencería la reserva mucho antes.
+async fn espera_desde(id: i64, segundos: i64) -> laravel::Result<()> {
+    let mut lease = reserva(id).await?;
+    update!(lease {
+        queued_at: Some(fecha::ahora() - segundos.seconds())
+    })
+    .await?;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn el_proyecto_de_la_lista_es_el_siguiente(app: Application) -> laravel::Result<()> {
+    let corre = ocupada(&app, "1").await?;
+    // Un nombre que ya no existe se ignora.
+    ordenar(&app, json!(["borrado", "tres", "dos"])).await?;
+    let uno = pide(&app, "1", "uno").await;
+    let dos = pide(&app, "1", "dos").await;
+    let tres = pide(&app, "1", "tres").await;
+    let otra_dos = pide(&app, "1", "dos").await;
+    assert_eq!(
+        (
+            lugar(tres).await?,
+            lugar(dos).await?,
+            lugar(otra_dos).await?,
+            lugar(uno).await?
+        ),
+        (Some(1), Some(2), Some(3), Some(4))
+    );
+
+    terminar(&app, corre, "finished").await.assert_ok();
+    assert_eq!(estado(tres).await?, "running");
+    for otra in [uno, dos, otra_dos] {
+        assert_eq!(estado(otra).await?, "queued");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn sin_lista_va_por_llegada(app: Application) -> laravel::Result<()> {
+    let corre = ocupada(&app, "1").await?;
+    let uno = pide(&app, "1", "uno").await;
+    let dos = pide(&app, "1", "dos").await;
+    let tres = pide(&app, "1", "tres").await;
+    assert_eq!(
+        (lugar(uno).await?, lugar(dos).await?, lugar(tres).await?),
+        (Some(1), Some(2), Some(3))
+    );
+
+    terminar(&app, corre, "finished").await.assert_ok();
+    assert_eq!(estado(uno).await?, "running");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_los_60_minutos_pasa_delante_de_la_lista(app: Application) -> laravel::Result<()> {
+    let corre = ocupada(&app, "1").await?;
+    ordenar(&app, json!(["tres"])).await?;
+    let uno = pide(&app, "1", "uno").await;
+    let dos = pide(&app, "1", "dos").await;
+    let tres = pide(&app, "1", "tres").await;
+
+    espera_desde(dos, 3599).await?;
+    latir(&app, dos).await.assert_json(json!({ "position": 3 }));
+    assert_eq!(lugar(tres).await?, Some(1));
+
+    // Entre las que ya esperaron de más vale la llegada, no quién espera hace más.
+    espera_desde(dos, 7200).await?;
+    espera_desde(uno, 3600).await?;
+    latir(&app, dos).await.assert_json(json!({ "position": 2 }));
+    assert_eq!((lugar(uno).await?, lugar(tres).await?), (Some(1), Some(3)));
+
+    terminar(&app, corre, "finished").await.assert_ok();
+    assert_eq!(estado(uno).await?, "running");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn al_cambiar_el_orden_se_reparte_de_nuevo_en_todas_las_pcs(app: Application) -> laravel::Result<()> {
+    let mut esperan = Vec::new();
+    for token in ["1", "2"] {
+        ocupada(&app, token).await?;
+        esperan.push((pide(&app, token, "uno").await, pide(&app, token, "dos").await));
+    }
+
+    ordenar(&app, json!(["dos"])).await?;
+
+    let tablero = app
+        .get("/api/ui/board")
+        .with_session(sesion().await?)
+        .await
+        .assert_ok()
+        .json();
+    let en_tablero = |id: i64| {
+        let filas = tablero["leases"].as_array().expect("las reservas");
+        filas.iter().find(|x| x["id"] == id).expect("la reserva")["position"].clone()
+    };
+    for (uno, dos) in esperan {
+        assert_eq!((lugar(dos).await?, lugar(uno).await?), (Some(1), Some(2)));
+        assert_eq!((en_tablero(dos), en_tablero(uno)), (json!(1), json!(2)));
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn el_latido_dice_cuantas_esperan_en_su_pc(app: Application) -> laravel::Result<()> {
+    let corre = ocupada(&app, "1").await?;
+    ocupada(&app, "2").await?;
+    pide(&app, "2", "uno").await;
+    latir(&app, corre).await.assert_json(json!({ "waiting": 0 }));
+    let uno = pide(&app, "1", "uno").await;
+    pide(&app, "1", "dos").await;
+    latir(&app, corre).await.assert_json(json!({ "waiting": 2 }));
+    latir(&app, uno).await.assert_json(json!({ "waiting": 2 }));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn repartir_no_consulta_una_vez_por_cada_una_que_espera(app: Application) -> laravel::Result<()> {
+    ocupada(&app, "1").await?;
+    ordenar(&app, json!(["dos"])).await?;
+    pide(&app, "1", "uno").await;
+    pide(&app, "1", "dos").await;
+    let host = Host::query().first().await?.expect("la PC");
+    let consultas = Arc::new(Mutex::new(0));
+    let anota = consultas.clone();
+    db::listen(move |consulta| {
+        if consulta.sql.to_lowercase().starts_with("select") {
+            *anota.lock().expect("el candado") += 1;
+        }
+    });
+    let medir = async || -> laravel::Result<u32> {
+        let antes = *consultas.lock().expect("el candado");
+        leases::advance(&host).await?;
+        Ok(*consultas.lock().expect("el candado") - antes)
+    };
+
+    let con_dos = medir().await?;
+    pide(&app, "1", "tres").await;
+    pide(&app, "1", "uno").await;
+    assert_eq!(medir().await?, con_dos);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn al_ordenar_las_consultas_no_crecen_con_las_pcs(app: Application) -> laravel::Result<()> {
+    let consultas = Arc::new(Mutex::new(0));
+    let anota = consultas.clone();
+    db::listen(move |consulta| {
+        if consulta.sql.to_lowercase().starts_with("select") {
+            *anota.lock().expect("el candado") += 1;
+        }
+    });
+    let medir = async || -> laravel::Result<u32> {
+        let entrada = sesion().await?;
+        let antes = *consultas.lock().expect("el candado");
+        app.put("/api/ui/project-order")
+            .with_session(entrada)
+            .json(json!({ "projects": ["dos"] }))
+            .await
+            .assert_ok();
+        Ok(*consultas.lock().expect("el candado") - antes)
+    };
+    let llenar = async |token: &str| -> laravel::Result<()> {
+        ocupada(&app, token).await?;
+        pide(&app, token, "uno").await;
+        pide(&app, token, "dos").await;
+        Ok(())
+    };
+
+    llenar("1").await?;
+    let con_una = medir().await?;
+    llenar("2").await?;
+    llenar("3").await?;
+    assert_eq!(medir().await?, con_una);
 
     Ok(())
 }

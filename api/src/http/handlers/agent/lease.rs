@@ -242,7 +242,19 @@ pub async fn beat(
             kill = lease.status == "running" && leases::should_cut(&host, &mut lease).await?;
         }
 
-        Ok(json!({ "status": lease.status, "reason": lease.reason, "position": lease.position, "kill": kill }))
+        let waiting = Lease::query()
+            .filter(Lease::host_id.eq(host.id))
+            .filter(Lease::status.eq("queued"))
+            .count()
+            .await?;
+
+        Ok(json!({
+            "status": lease.status,
+            "reason": lease.reason,
+            "position": lease.position,
+            "kill": kill,
+            "waiting": waiting,
+        }))
     })
     .await?;
 

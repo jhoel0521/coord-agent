@@ -107,3 +107,67 @@ async fn fuera_del_silencio_se_guarda_y_avisa(app: Application) -> laravel::Resu
 
     Ok(())
 }
+
+async fn orden() -> laravel::Result<Vec<String>> {
+    Ok(settings::all().await?.project_order)
+}
+
+#[laravel::test]
+async fn la_persona_ordena_los_proyectos(app: Application) -> laravel::Result<()> {
+    assert!(orden().await?.is_empty());
+    let cookie = sesion().await?;
+    // Hasta 50 nombres de 255 letras; la lista vacía quita el orden.
+    let largos: Vec<String> = (0..50).map(|i| format!("{i:02}{}", "ñ".repeat(253))).collect();
+    for proyectos in [vec!["b".to_owned(), "a".to_owned()], largos, Vec::new()] {
+        app.put("/api/ui/project-order")
+            .with_session(&cookie)
+            .json(json!({ "projects": proyectos }))
+            .await
+            .assert_ok()
+            .assert_exact_json(json!({ "project_order": proyectos }));
+        assert_eq!(orden().await?, proyectos);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn un_orden_que_no_sirve_no_cambia_nada(app: Application) -> laravel::Result<()> {
+    let cookie = sesion().await?;
+    settings::put("project_order", json!(["a"])).await?;
+    let muchos: Vec<String> = (0..51).map(|i| format!("p{i}")).collect();
+    for malo in [
+        json!({}),
+        json!({ "projects": null }),
+        json!({ "projects": "a" }),
+        json!({ "projects": muchos }),
+        json!({ "projects": ["a", "a"] }),
+        json!({ "projects": ["x".repeat(256)] }),
+        json!({ "projects": [""] }),
+        json!({ "projects": [1] }),
+    ] {
+        app.put("/api/ui/project-order")
+            .with_session(&cookie)
+            .json(malo)
+            .await
+            .assert_status(422);
+    }
+    assert_eq!(orden().await?, ["a"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn un_agente_no_cambia_el_orden(app: Application) -> laravel::Result<()> {
+    app::testing::pc("tok").await?;
+    let pedido = json!({ "projects": ["a"] });
+    app.put("/api/ui/project-order")
+        .token("tok")
+        .json(pedido.clone())
+        .await
+        .assert_status(403);
+    app.put("/api/ui/project-order").json(pedido).await.assert_status(401);
+    assert!(orden().await?.is_empty());
+
+    Ok(())
+}

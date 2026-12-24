@@ -1,5 +1,5 @@
 //! Sobre una base hecha por el PHP real (`fixtures/php.sqlite`, rehecha con `fixtures/crear.php`):
-//! Rust no la migra, lee todo, compara bien las fechas y escribe en el mismo formato.
+//! Rust solo le agrega lo nuevo, lee todo, compara bien las fechas y escribe en el mismo formato.
 use app::coord::fecha;
 use app::coord::leases;
 use app::models::*;
@@ -54,22 +54,91 @@ async fn esquema() -> laravel::Result<Vec<String>> {
     Ok(todo)
 }
 
+/// La base de PHP se pone al día como al arrancar el servidor.
+async fn migrar(app: &Application) {
+    app.command("migrate --force").await.assert_successful();
+}
+
+/// Las columnas de cada tabla, salvo la de migraciones.
+async fn columnas() -> laravel::Result<Vec<(String, Vec<String>)>> {
+    let sql = "SELECT m.name AS t, c.name AS c FROM sqlite_master m, pragma_table_info(m.name) c \
+               WHERE m.type = 'table' AND m.name != 'migrations' ORDER BY m.name, c.cid";
+    let mut tablas: Vec<(String, Vec<String>)> = Vec::new();
+    for fila in db::connection("sqlite")?.query(sql).select().await? {
+        let (tabla, columna) = (fila.try_get::<String>("t")?, fila.try_get::<String>("c")?);
+        match tablas.last_mut() {
+            Some((ultima, columnas)) if *ultima == tabla => columnas.push(columna),
+            _ => tablas.push((tabla, vec![columna])),
+        }
+    }
+
+    Ok(tablas)
+}
+
+/// Cada fila con el tipo y el valor exactos de esas columnas.
+async fn filas(tablas: &[(String, Vec<String>)]) -> laravel::Result<Vec<String>> {
+    let mut todo = Vec::new();
+    for (tabla, columnas) in tablas {
+        let valores: Vec<String> = columnas
+            .iter()
+            .map(|c| format!("typeof(\"{c}\") || ' ' || quote(\"{c}\")"))
+            .collect();
+        let sql = format!(
+            "SELECT '{tabla} ' || {} AS v FROM \"{tabla}\" ORDER BY 1",
+            valores.join(" || ', ' || ")
+        );
+        for fila in db::connection("sqlite")?.query(db::AssertSqlSafe(sql)).select().await? {
+            todo.push(fila.try_get::<String>("v")?);
+        }
+    }
+    // El contador de `migrations` sí sube: es la migración que se anota.
+    todo.retain(|f| !f.starts_with("sqlite_sequence text 'migrations'"));
+
+    Ok(todo)
+}
+
 #[laravel::test(app = sobre_php)]
-async fn migrar_no_hace_nada(app: Application) -> laravel::Result<()> {
+async fn la_migracion_nueva_solo_agrega_la_columna(app: Application) -> laravel::Result<()> {
     let antes = esquema().await?;
+    let tablas = columnas().await?;
+    let datos = filas(&tablas).await?;
+    assert!(datos.iter().any(|f| f.starts_with("decisions ")), "{datos:#?}");
     assert_eq!(
         antes.iter().filter(|l| l.starts_with("table ")).count(),
         12,
         "{antes:#?}"
     );
-    app.command("migrate --force").await.assert_successful();
-    assert_eq!(esquema().await?, antes);
+
+    migrar(&app).await;
+
+    assert_eq!(filas(&tablas).await?, datos);
+    let despues = esquema().await?;
+    let nuevas: Vec<&String> = despues.iter().filter(|l| !antes.contains(l)).collect();
+    assert_eq!(nuevas.len(), 2, "{nuevas:#?}");
+    assert!(nuevas[0].starts_with("table decisions "), "{nuevas:#?}");
+    assert!(
+        nuevas[1].starts_with("2026_12_24_000000_add_multiple_to_decisions_table "),
+        "{nuevas:#?}"
+    );
+    assert_eq!(despues.len(), antes.len() + 1);
+    let total = db::table("decisions").count().await?;
+    assert_eq!(
+        db::table("decisions")
+            .filter(db::col("multiple").eq(false))
+            .count()
+            .await?,
+        total
+    );
+
+    migrar(&app).await;
+    assert_eq!(esquema().await?, despues);
 
     Ok(())
 }
 
 #[laravel::test(app = sobre_php)]
-async fn todas_las_filas_se_leen(_app: Application) -> laravel::Result<()> {
+async fn todas_las_filas_se_leen(app: Application) -> laravel::Result<()> {
+    migrar(&app).await;
     let hosts = Host::query().order_by(Host::id).get().await?;
     assert_eq!(hosts.len(), 2);
     assert_eq!(
@@ -153,6 +222,7 @@ async fn filtrar_por_fecha_acierta_con_filas_de_php_y_de_rust(app: Application) 
 
 #[laravel::test(app = sobre_php)]
 async fn lo_que_escribe_rust_queda_igual(app: Application) -> laravel::Result<()> {
+    migrar(&app).await;
     a_las(&app, "2026-12-23T12:05:00.654321Z");
     let station = Station::query().first().await?.expect("el puesto");
 
@@ -293,7 +363,13 @@ async fn una_instalacion_nueva_queda_como_la_de_php(app: Application) -> laravel
     let nueva = forma().await?;
     assert!(nueva.len() > 100, "{nueva:#?}");
     let php = sobre_php();
-    assert_eq!(nueva, php.scope(async || forma().await).await?);
+    let vieja = php
+        .scope(async || {
+            migrar(&php).await;
+            forma().await
+        })
+        .await?;
+    assert_eq!(nueva, vieja);
     drop(app);
 
     Ok(())
