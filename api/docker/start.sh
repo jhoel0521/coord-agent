@@ -19,6 +19,22 @@ if [ ! -e /data/.rust ]; then
     : > /data/.rust
 fi
 
+# Con cada programa nuevo, y antes de que cambie las tablas, queda una copia. Se guarda solo la última.
+programa="$(sha256sum "$(command -v coord-api)" | cut -c1-16)"
+if [ "$(cat /data/.programa 2>/dev/null || true)" != "$programa" ]; then
+    if [ -s "$DB_DATABASE" ]; then
+        rm -rf /data/copia-previa.tmp
+        mkdir /data/copia-previa.tmp
+        for archivo in "$DB_DATABASE" "$DB_DATABASE-wal"; do
+            [ ! -f "$archivo" ] || cp -p "$archivo" /data/copia-previa.tmp/
+        done
+        rm -rf /data/copia-previa
+        mv /data/copia-previa.tmp /data/copia-previa
+        echo "coord: copia de la base en /data/copia-previa"
+    fi
+    echo "$programa" > /data/.programa
+fi
+
 # Las claves se crean una sola vez: si cambian, se cierran las sesiones y se pierden los avisos.
 if [ ! -s /data/app_key ] || [ ! -s "$COORD_VAPID_PATH" ]; then
     coord-api coord:keys
