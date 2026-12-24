@@ -160,8 +160,8 @@ impl Drop for Pc {
 
 struct Running {
     child: Child,
-    out: thread::JoinHandle<String>,
-    err: thread::JoinHandle<String>,
+    out: Pipe,
+    err: Pipe,
 }
 
 struct Done {
@@ -170,12 +170,33 @@ struct Done {
     err: String,
 }
 
-fn drain(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<String> {
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = pipe.read_to_end(&mut bytes);
-        String::from_utf8_lossy(&bytes).into_owned()
-    })
+/// Una salida que se puede leer mientras `coord` sigue en marcha.
+struct Pipe {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    reader: thread::JoinHandle<()>,
+}
+
+impl Pipe {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.bytes.lock().unwrap()).into_owned()
+    }
+
+    fn finish(self) -> String {
+        self.reader.join().unwrap();
+        String::from_utf8_lossy(&self.bytes.lock().unwrap()).into_owned()
+    }
+}
+
+fn drain(mut pipe: impl Read + Send + 'static) -> Pipe {
+    let bytes: Arc<Mutex<Vec<u8>>> = Default::default();
+    let sink = bytes.clone();
+    let reader = thread::spawn(move || {
+        let mut chunk = [0; 4096];
+        while let Ok(read @ 1..) = pipe.read(&mut chunk) {
+            sink.lock().unwrap().extend_from_slice(&chunk[..read]);
+        }
+    });
+    Pipe { bytes, reader }
 }
 
 impl Running {
@@ -197,7 +218,7 @@ impl Running {
             }
             thread::sleep(Duration::from_millis(20));
         };
-        Done { code: status.code().unwrap_or(-1), out: self.out.join().unwrap(), err: self.err.join().unwrap() }
+        Done { code: status.code().unwrap_or(-1), out: self.out.finish(), err: self.err.finish() }
     }
 }
 
@@ -554,4 +575,68 @@ fn interrupted_coord_stops_the_test() {
     assert_eq!(done.code, 130, "{}", done.err);
     assert_eq!(alive(&read_pids(&file)), 0);
     assert_eq!(bodies(&log, END)[0]["outcome"], "cancelled");
+}
+
+/// Corre una prueba que sigue hasta que ya pidió partirla dos veces y devuelve sus avisos.
+/// Los 5 minutos se acortan a 1,5 s: con la PC ocupada, medir puede tardar casi un segundo.
+fn long_test(pc: &Pc) -> Vec<String> {
+    let script = "console.log('hola');const f=require('fs');\
+        setInterval(()=>f.existsSync(process.argv[1])&&process.exit(7),20)";
+    let listo = pc.path("listo");
+    let mut command = pc.command(&["--ram", "100M", "--", "node", "-e", script, &listo]);
+    command.env("COORD_NOTICE_MS", "1500").env("COORD_BEAT_MS", "500");
+    let running = Running::new(command.spawn().unwrap());
+    until("pedir dos veces que se parta", || running.err.text().matches("Pártala").count() >= 2);
+    pc.write("listo", "");
+    let done = running.finish();
+    // Los avisos no cambian la salida ni el código del comando.
+    assert_eq!((done.code, done.out.as_str()), (7, "hola\n"), "{}", done.err);
+    let notices: Vec<String> =
+        done.err.lines().filter(|l| l.starts_with("coord: la prueba lleva ")).map(String::from).collect();
+    // Con la PC ocupada puede saltarse algún aviso; los que salen dicen el tiempo cumplido.
+    let minutes: Vec<u64> = notices
+        .iter()
+        .map(|l| l["coord: la prueba lleva ".len()..].split(' ').next().unwrap().parse().unwrap())
+        .collect();
+    assert!(minutes[0] < 30 && minutes.windows(2).all(|w| w[0] < w[1]), "{}", done.err);
+    for (line, minutes) in notices.iter().zip(minutes) {
+        assert_eq!(minutes % 5, 0, "{line}");
+        assert_eq!(line.contains("Pártala"), minutes >= 30, "{line}");
+    }
+    notices
+}
+
+#[test]
+fn tells_progress_and_how_many_wait() {
+    let (url, _) = server(|path, _| {
+        let mut reply = state("running", false);
+        reply["waiting"] = 2.into();
+        match path {
+            RESERVE => (201, reply),
+            BEAT => (200, reply),
+            _ => (200, json!({})),
+        }
+    });
+    let notices = long_test(&Pc::new("progress", &url));
+    assert!(notices.last().unwrap().contains("esperan 2 más. Pártala"), "{notices:?}");
+}
+
+#[test]
+fn tells_progress_when_the_server_does_not_count() {
+    let (url, _) = grants();
+    let notices = long_test(&Pc::new("progress-old", &url));
+    assert!(notices.iter().all(|l| !l.contains("esper")), "{notices:?}");
+}
+
+#[test]
+fn tells_progress_without_server() {
+    let notices = long_test(&Pc::new("progress-offline", &no_server()));
+    assert!(notices.iter().all(|l| !l.contains("esper")), "{notices:?}");
+}
+
+#[test]
+fn shows_its_version() {
+    let output = Command::new(env!("CARGO_BIN_EXE_coord")).arg("--version").output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), concat!("coord ", env!("CARGO_PKG_VERSION")));
 }

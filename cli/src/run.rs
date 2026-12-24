@@ -25,6 +25,10 @@ const MARGIN_MB: u64 = 3072;
 const HEAVY_MB: u64 = 3072;
 const LOW_MB: u64 = 1024;
 const TICK: Duration = Duration::from_millis(50);
+/// Minutos entre un aviso de avance y el siguiente.
+const NOTICE_MIN: u64 = 5;
+/// Desde este minuto se pide partir la prueba.
+const SPLIT_MIN: u64 = 30;
 /// Código con el que Windows termina un programa al que se le dio Ctrl+C.
 const CONTROL_C_EXIT: i32 = 0xC000_013A_u32 as i32;
 
@@ -36,12 +40,33 @@ fn say(text: impl Display) {
     let _ = writeln!(std::io::stderr(), "coord: {text}");
 }
 
-/// Cada cuánto se mide y se late. Las pruebas lo acortan.
-fn interval() -> Duration {
+/// Un tiempo que las pruebas pueden acortar.
+fn shortened(name: &str, ms: u64) -> Duration {
     let test = cfg!(debug_assertions)
-        .then(|| std::env::var("COORD_BEAT_MS").ok()?.parse().ok())
+        .then(|| std::env::var(name).ok()?.parse().ok())
         .flatten();
-    Duration::from_millis(test.unwrap_or(5000))
+    Duration::from_millis(test.unwrap_or(ms))
+}
+
+/// Cada cuánto se mide y se late.
+fn interval() -> Duration {
+    shortened("COORD_BEAT_MS", 5000)
+}
+
+/// El aviso número `notice` de una prueba en marcha. Sin dato del tablero no se dice cuántas esperan.
+fn progress(notice: u64, waiting: Option<u64>) -> String {
+    let minutes = notice * NOTICE_MIN;
+    let mut text = format!("la prueba lleva {minutes} min");
+    match waiting {
+        Some(0) => text += "; no espera ninguna otra",
+        Some(1) => text += "; espera 1 más",
+        Some(n) => text += &format!("; esperan {n} más"),
+        None => {}
+    }
+    if minutes >= SPLIT_MIN {
+        text += ". Pártala: termine esta parte, suelte el turno y siga con el resto en otra";
+    }
+    text
 }
 
 /// Los latidos van en otro hilo: un tablero que no contesta no frena ni el corte ni la salida.
@@ -328,6 +353,10 @@ fn drive(
     let mut alone = None;
     let (mut used, mut peak, mut low) = (0, 0, 0);
     let mut next = Instant::now() + every;
+    let started = Instant::now();
+    let notice_every = shortened("COORD_NOTICE_MS", NOTICE_MIN * 60_000).max(TICK);
+    let mut notices = 0;
+    let mut waiting = None;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -372,11 +401,14 @@ fn drive(
         if let Some(reply) = beats.reply()
             && lease.is_some()
         {
+            // Un dato viejo no se repite.
+            waiting = reply.as_ref().ok().and_then(|r| r["waiting"].as_u64());
             match reply {
                 Ok(reply) if reply["kill"] == true => break,
                 Ok(reply) if reply["status"] == "cancelled" => {
                     say("la persona liberó la reserva; la prueba sigue sin ella");
                     lease = None;
+                    waiting = None;
                 }
                 Ok(_) => alone = None,
                 Err(Failure::Rejected { status: status @ (401 | 404 | 409), message }) => {
@@ -391,6 +423,12 @@ fn drive(
         // dos lecturas después (10 segundos).
         if alone.is_some_and(|at| used > args.ram_mb || low >= at + 2) {
             break;
+        }
+        // Se cuenta por tiempo cumplido: si la PC se suspendió, sale un solo aviso.
+        let due = (started.elapsed().as_millis() / notice_every.as_millis()) as u64;
+        if due > notices {
+            notices = due;
+            say(progress(notices, waiting));
         }
         thread::sleep(TICK);
     }
@@ -458,4 +496,19 @@ fn runnable(path: &Path) -> bool {
         return false;
     }
     metadata.is_file()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_text() {
+        assert_eq!(progress(1, None), "la prueba lleva 5 min");
+        assert_eq!(progress(1, Some(0)), "la prueba lleva 5 min; no espera ninguna otra");
+        assert_eq!(progress(5, Some(1)), "la prueba lleva 25 min; espera 1 más");
+        let split = "Pártala: termine esta parte, suelte el turno y siga con el resto en otra";
+        assert_eq!(progress(6, Some(2)), format!("la prueba lleva 30 min; esperan 2 más. {split}"));
+        assert_eq!(progress(7, None), format!("la prueba lleva 35 min. {split}"));
+    }
 }

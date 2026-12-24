@@ -21,11 +21,15 @@ use clap::{ArgAction, Args, Command, CommandFactory, FromArgMatches, Parser, Sub
 
 /// Conecta a su agente con el tablero y corre pruebas sin colgar la PC.
 #[derive(Parser)]
-#[command(name = "coord", bin_name = "coord", disable_help_flag = true, disable_help_subcommand = true)]
+#[command(name = "coord", bin_name = "coord", version, disable_version_flag = true)]
+#[command(disable_help_flag = true, disable_help_subcommand = true)]
 struct Cli {
     /// Muestra esta ayuda
     #[arg(short, long, global = true, action = ArgAction::Help)]
     help: Option<bool>,
+    /// Muestra la versión
+    #[arg(short = 'V', long, action = ArgAction::Version)]
+    version: Option<bool>,
     #[command(subcommand)]
     command: Cmd,
 }
@@ -124,8 +128,8 @@ pub struct RunArgs {
     /// Texto que se ve en el tablero
     #[arg(long, value_name = "TEXTO")]
     pub label: Option<String>,
-    /// Cuánto esperar cupo: 90s, 30m o 2h [si no se indica: 30m]
-    #[arg(long, value_name = "TIEMPO", default_value = "30m", hide_default_value = true,
+    /// Cuánto esperar cupo: 90s, 30m o 2h [si no se indica: 2h]
+    #[arg(long, value_name = "TIEMPO", default_value = "2h", hide_default_value = true,
           value_parser = parse_wait)]
     pub wait: Duration,
     /// Comando que se corre, después de --
@@ -213,7 +217,9 @@ fn main() {
     let cli = parse(std::env::args_os()).unwrap_or_else(|e| {
         if matches!(
             e.kind(),
-            ErrorKind::DisplayHelp | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+            ErrorKind::DisplayHelp
+                | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+                | ErrorKind::DisplayVersion
         ) {
             e.exit();
         }
@@ -264,12 +270,12 @@ mod tests {
     #[test]
     fn run_defaults_and_options() {
         let run = run_args(&["--ram", "1G", "--", "x"]).unwrap();
-        assert_eq!((run.cpu, run.wait), (1, Duration::from_secs(1800)));
+        assert_eq!((run.cpu, run.wait), (1, Duration::from_secs(7200)));
         let run = run_args(&[
-            "--ram", "1G", "--cpu", "4", "--sub", "e2e", "--label", "pruebas", "--wait", "2h", "--", "x",
+            "--ram", "1G", "--cpu", "4", "--sub", "e2e", "--label", "pruebas", "--wait", "3h", "--", "x",
         ])
         .unwrap();
-        assert_eq!((run.cpu, run.wait), (4, Duration::from_secs(7200)));
+        assert_eq!((run.cpu, run.wait), (4, Duration::from_secs(10800)));
         assert_eq!(run.sub.as_deref(), Some("e2e"));
         assert_eq!(run.label.as_deref(), Some("pruebas"));
         assert!(run_args(&["--ram", "1G", "--wait", "30", "--", "x"]).is_err());

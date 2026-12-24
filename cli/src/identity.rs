@@ -21,12 +21,15 @@ pub struct Who {
 
 const NOT_STARTED: &str = "Esta sesión todavía no tiene puesto. Corra: coord start --section <sección> --goal \"<objetivo>\"";
 
+/// Lee una variable de entorno.
+type Env = Box<dyn Fn(&str) -> Option<String>>;
+
 /// De dónde salen los datos de la sesión; las pruebas ponen los suyos.
 pub(crate) struct Context {
     /// La carpeta `.coord`.
     pub home: PathBuf,
     pub cwd: PathBuf,
-    pub env: Box<dyn Fn(&str) -> Option<String>>,
+    pub env: Env,
     /// Hora de inicio de un proceso; `None` si ya no existe.
     pub start_time: Box<dyn Fn(u32) -> Option<u64>>,
 }
