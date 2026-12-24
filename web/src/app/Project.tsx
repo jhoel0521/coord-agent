@@ -81,7 +81,7 @@ export function Project({ name, board, stations, cards, pending }: Props) {
             <span className="max-xl:sr-only">Marcar leídas</span>
           </Button>
         )}
-        <div className="col-span-2 row-start-2 max-md:px-[13px] md:col-span-1 md:col-start-3 md:row-start-1 xl:col-start-2">
+        <div className="col-span-2 row-start-2 max-md:border-x max-md:border-transparent max-md:px-3 md:col-span-1 md:col-start-3 md:row-start-1 xl:col-start-2">
           <ProgressBar done={done} total={total} label={`Avance del proyecto ${name}`} />
         </div>
       </div>

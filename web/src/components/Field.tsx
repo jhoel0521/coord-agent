@@ -18,7 +18,7 @@ export const helpId = (id: string, { hint, error }: Pick<FieldProps, 'hint' | 'e
 export function ErrorText({ id, children }: { id?: string; children: ReactNode }) {
   return (
     <p id={id} className="flex items-start gap-1 text-xs text-danger">
-      <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <TriangleAlert aria-hidden className="h-[1lh] w-3.5 shrink-0" />
       <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
     </p>
   );

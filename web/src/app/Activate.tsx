@@ -123,7 +123,7 @@ function Request({ code, onCode }: { code: string; onCode: (code: string) => voi
     return (
       <Page title="Conectar una PC">
         {request.isError && !request.isFetching
-          ? <ErrorNotice error={request.error} onRetry={() => void request.refetch()} />
+          ? <ErrorNotice centered error={request.error} onRetry={() => void request.refetch()} />
           : (
             <Loading>
               <Skeleton className="h-20 w-full" />
@@ -170,7 +170,7 @@ function Request({ code, onCode }: { code: string; onCode: (code: string) => voi
       )}
 
       <p className="text-muted">Apruebe solo si usted, o un agente suyo, acaba de pedir esta conexión.</p>
-      {resolve.isError && <ErrorNotice error={resolve.error} />}
+      {resolve.isError && <ErrorNotice centered error={resolve.error} />}
       <Button variant="primary" className="w-full md:!min-h-11" busy={resolve.isPending && approve === true} disabled={resolve.isPending} onClick={() => answer(true)}>
         Aprobar
       </Button>

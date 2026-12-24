@@ -74,16 +74,16 @@ export function Card({ card, station, host, detail }: { card: CardData; station:
           {open ? 'Ver menos' : 'Ver más'}
         </Button>
       )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted [overflow-wrap:anywhere]">
         <span>{who}</span>
         {card.section && card.section !== station.section && <span>{card.section}</span>}
         {card.eta && (
           <span className="inline-flex items-center gap-1 tabular-nums">
-            <Clock aria-hidden className="size-4" />{card.eta}
+            <Clock aria-hidden className="size-4 shrink-0" />{card.eta}
           </span>
         )}
         {card.ref && (card.ref.startsWith('https://') ? (
-          <a href={card.ref} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 underline md:min-h-0">
+          <a href={card.ref} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-1 underline hover:text-ink active:opacity-70 md:min-h-0">
             Referencia<ExternalLink aria-hidden className="size-4" />
           </a>
         ) : <span className="font-mono">{card.ref}</span>)}

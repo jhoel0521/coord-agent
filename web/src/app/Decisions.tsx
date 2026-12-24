@@ -199,7 +199,7 @@ export function Decisions({ board, filter }: DecisionsProps) {
         <div className="flex min-w-0 flex-col gap-3">
         {group > 0 && (
           <p className={clsx('flex gap-2 whitespace-pre-wrap', wrap)}>
-            {d.answer !== null && <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-ok" />}
+            {d.answer !== null && <Check aria-hidden className="h-[1lh] w-4 shrink-0 text-ok" />}
             <span>{d.answer !== null ? <><strong>Su respuesta:</strong> {d.answer}</> : 'Se cerró sin su respuesta.'}</span>
           </p>
         )}

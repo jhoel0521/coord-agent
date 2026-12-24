@@ -47,10 +47,12 @@ export function RadioGroup<T extends string>({ label, hideLabel, value, onValueC
               busy !== undefined ? 'cursor-progress' : 'disabled:cursor-not-allowed disabled:opacity-50',
             )}
           >
-            <span aria-hidden className="mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border border-line group-data-[state=checked]:border-ink">
-              {busy === option.value
-                ? <LoaderCircle className="size-4 animate-spin bg-surface motion-reduce:animate-none" />
-                : <Radix.Indicator className="size-2 rounded-full bg-ink" />}
+            <span aria-hidden className="grid h-5 place-items-center">
+              <span className="grid size-4 shrink-0 place-items-center rounded-full border border-line group-data-[state=checked]:border-ink">
+                {busy === option.value
+                  ? <LoaderCircle className="size-4 animate-spin bg-surface motion-reduce:animate-none" />
+                  : <Radix.Indicator className="size-2 rounded-full bg-ink" />}
+              </span>
             </span>
             <span className="flex min-w-0 flex-col gap-1">
               <span className="text-sm leading-5 font-semibold">{option.label}</span>

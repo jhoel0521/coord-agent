@@ -35,8 +35,8 @@ function Gate({ children }: { children: ReactNode }) {
   return (
     <main className="mx-auto max-w-sm p-4">
       {session.isError
-        ? <ErrorNotice error={session.error} onRetry={() => void session.refetch()} />
-        : <BoardSkeleton />}
+        ? <ErrorNotice centered error={session.error} onRetry={() => void session.refetch()} />
+        : <BoardSkeleton centered />}
     </main>
   );
 }
@@ -182,11 +182,11 @@ function select(board: Board, filter: Filter) {
 }
 
 /** Silueta del tablero mientras llegan los datos. */
-function BoardSkeleton() {
+function BoardSkeleton({ centered }: { centered?: boolean }) {
   return (
     <Loading className="gap-6">
       <Skeleton className="h-24 w-full" />
-      <Skeleton className="h-8 w-48" />
+      <Skeleton className={centered ? 'h-8 w-full' : 'h-8 w-48'} />
       <Skeleton className="h-48 w-full" />
     </Loading>
   );

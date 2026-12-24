@@ -27,7 +27,7 @@ export function TextField({ label, hint, error, invalid, trailing, className, id
       {...props}
       id={fieldId}
       {...aria(fieldId, { label, hint, error, invalid }, describedBy)}
-      className={clsx(control, 'h-11 read-only:bg-raised md:h-9', !!trailing && 'pr-12 md:pr-10', className)}
+      className={clsx(control, 'h-11 read-only:bg-raised md:h-9', !!trailing && 'pr-12', className)}
     />
   );
   return (

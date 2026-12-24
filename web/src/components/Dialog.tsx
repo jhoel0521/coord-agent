@@ -29,7 +29,7 @@ export function Dialog({ open, onClose, title, description, children }: DialogPr
               </Button>
             </Radix.Close>
           </div>
-          {description && <Radix.Description className="text-muted">{description}</Radix.Description>}
+          {description && <Radix.Description className="text-muted [overflow-wrap:anywhere]">{description}</Radix.Description>}
           {children}
         </Radix.Content>
       </Radix.Portal>

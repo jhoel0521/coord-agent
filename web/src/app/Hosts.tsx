@@ -25,7 +25,7 @@ export function Hosts({ board, hosts }: { board: Board; hosts: Host[] }) {
   return (
     <section aria-labelledby="pcs" className="flex flex-col gap-3 border-t border-hairline pt-3">
       <h2 id="pcs" className="text-xl font-semibold">PCs</h2>
-      <div className="grid items-start gap-3 lg:grid-cols-2 xl:grid-cols-3">
+      <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
         {hosts.map((host) => (
           <HostPanel key={host.id} board={board} host={host} onRelease={setReleasing} />
         ))}
@@ -55,7 +55,7 @@ function HostPanel({ board, host, onRelease }: { board: Board; host: Host; onRel
   const silent = noSignal(host.seen_at, board.now);
 
   return (
-    <article className="flex min-w-0 flex-col gap-3 rounded-lg border border-hairline bg-surface p-3">
+    <article className="flex min-w-0 flex-col gap-3 rounded-lg border border-hairline bg-surface p-3 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h3 className="text-base font-semibold break-all">{host.name}</h3>
         <span className="text-xs text-muted">{osName(host.os)}</span>
@@ -109,7 +109,7 @@ function HostPanel({ board, host, onRelease }: { board: Board; host: Host; onRel
 
       {ended.length > 0 && (
         <details className="text-xs text-muted">
-          <summary className="min-h-11 content-center md:min-h-6">Terminadas hace poco ({ended.length})</summary>
+          <summary className="min-h-11 content-center hover:text-ink active:opacity-70 md:min-h-6">Terminadas hace poco ({ended.length})</summary>
           <ul className="flex flex-col gap-1 pt-1">
             {ended.map((l) => (
               <li key={l.id} className="flex flex-wrap items-center gap-2">
