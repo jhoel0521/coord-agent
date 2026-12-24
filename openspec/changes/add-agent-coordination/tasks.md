@@ -43,7 +43,7 @@ Archivos: `web/astro.config.mjs`, `web/src/pages/`, `web/src/app/{App,Login,Head
 - [x] 4.2 Bloque destacado y una sección por proyecto con su avance, sus agentes con objetivo y barra, y sus columnas; tarjetas, Leído, deshacer y Marcar todo; verificar con dos proyectos en el navegador a 360 px y a 1440 px, en claro y en oscuro
 - [x] 4.3 PCs con RAM libre y reservada, pruebas en marcha y cola con su motivo; verificar con una PC con sensor, una sin sensor y una sin señales
 
-- [ ] 4.4 Diseño con Impeccable (agente 8), en los componentes comunes, la entrada y después todas las pantallas; verificar cada punto de «Acceptance» en `DESIGN.md` con capturas, medidas de los bordes y las órdenes `detect`, `critique` y `audit`
+- [x] 4.4 Diseño con Impeccable (agente 8), en los componentes comunes, la entrada y después todas las pantallas; verificar cada punto de «Acceptance» en `DESIGN.md` con capturas, medidas de los bordes y las órdenes `detect`, `critique` y `audit`
 
 ## 5. Web: decisiones, ajustes, aprobación y avisos (agente 4)
 
