@@ -234,6 +234,7 @@ async fn una_retirada_que_vuelve_no_es_una_novedad(app: Application) -> laravel:
     let card = una("a").await?;
     assert!(!card.dropped);
     assert_eq!(card.updated_at, antes);
+    app::testing::esperar_avisos(&app).await;
     assert!(llegados.lock().unwrap().is_empty());
 
     Ok(())
@@ -331,6 +332,7 @@ async fn todo_o_nada(app: Application) -> laravel::Result<()> {
         Ok::<_, laravel::Error>(())
     }
     .await?;
+    app::testing::esperar_avisos(&app).await;
     assert!(llegados.lock().unwrap().is_empty());
 
     Ok(())
@@ -351,6 +353,7 @@ async fn avisa_solo_de_las_importantes_nuevas(app: Application) -> laravel::Resu
     reportar(&app, cards.clone(), json!({})).await.assert_ok();
     reportar(&app, cards, json!({})).await.assert_ok();
 
+    app::testing::esperar_avisos(&app).await;
     let llegados = llegados.lock().unwrap();
     assert_eq!(llegados.len(), 1);
     assert_eq!(

@@ -598,6 +598,7 @@ async fn una_cortada_deja_una_tarjeta_importante_y_un_aviso(app: Application) ->
         resumen.contains("«e2e» había reservado 4,0 GB y llegó a usar 12,0 GB"),
         "{resumen}"
     );
+    app::testing::esperar_avisos(&app).await;
     let enviados = enviados.lock().expect("el candado");
     assert_eq!(enviados.len(), 1);
     assert_eq!(enviados[0]["title"], "Prueba cortada · demo-app");

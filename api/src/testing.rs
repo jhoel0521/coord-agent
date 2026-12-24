@@ -92,3 +92,11 @@ pub fn agente(app: &Application, path: &str, token: &str, body: Value) -> TestRe
 pub async fn sesion() -> laravel::Result<Value> {
     open_values().await
 }
+
+/// Los avisos salen después de responder: espera a que terminen antes de contarlos.
+pub async fn esperar_avisos(app: &Application) {
+    let gateway = app.resolve::<crate::coord::notifier::PushGateway>().await;
+    tokio::time::timeout(std::time::Duration::from_secs(10), gateway.idle())
+        .await
+        .expect("el envío no terminó");
+}
