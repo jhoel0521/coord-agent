@@ -116,7 +116,9 @@ Una pregunta por decisión. Escriba el JSON en un archivo temporal y corra `coor
 }
 ```
 
-Hasta 6 opciones. `urgent: true` solo si no puede avanzar en nada más. No pregunte lo que puede averiguar usted. Si cambia el texto o las opciones de una `key`, la respuesta anterior se pierde.
+Hasta 6 opciones. Sin más, la persona elige una sola. Si varias pueden valer a la vez (qué pantallas incluir, qué avisos activar), agregue `"multiple": true`: exige opciones y la persona puede marcar varias. La respuesta llega con una opción por renglón y al final lo que haya escrito. No lo use si las opciones se excluyen entre sí.
+
+`urgent: true` solo si no puede avanzar en nada más. No pregunte lo que puede averiguar usted. Si cambia el texto, las opciones o `multiple` de una `key`, la respuesta anterior se pierde.
 
 ## 7. Pruebas y compilaciones
 
@@ -131,7 +133,9 @@ coord run --ram 2G --label "pruebas de pagos" -- pnpm test pagos
 ```
 
 - `--ram`: estimación honesta de lo que usará. No parta una prueba grande para que parezca liviana.
-- `--cpu <hilos>` si usa varios; `--wait 30m` es la espera máxima por cupo.
+- La cola da paso primero a los proyectos que la persona ordenó; quien lleva 60 minutos esperando pasa antes que todos.
+- **Ninguna tanda debe pasar de 30 minutos.** La terminal avisa cada 5 minutos cuánto lleva; si va a pasar o ya pasó, pártala: termine esta parte, suelte el turno y vuelva a la cola con el resto. `coord` no la corta por tiempo.
+- `--cpu <hilos>` si usa varios; `--wait 2h` es la espera máxima por cupo si no pone otra; al vencer pierde su lugar en la cola.
 - Lo que corre en Docker no se mide: pida la RAM que usará el contenedor.
 - Sale con el código del comando. **75**: no hubo cupo y no corrió; reinténtelo más tarde y avance en otra cosa. **137**: `coord` la cortó porque la PC se quedaba sin memoria; no la repita igual: reduzca procesos en paralelo o pida más RAM.
 - Si avisa que no hay tablero o puesto, la prueba corre igual y protegida. Nunca la corra sin `coord run`.
@@ -140,7 +144,7 @@ coord run --ram 2G --label "pruebas de pagos" -- pnpm test pagos
 
 Un subagente solo usa `coord run --sub <nombre>`. No reporta ni pregunta. Copie esto en cada encargo que dé (con la ruta completa de `coord`):
 
-> Pruebe solo lo que usted implementa, nunca la suite completa, en un solo proceso y sin modo vigilancia; si solo cambió textos, no pruebe nada. Corra toda prueba o compilación así, en segundo plano: `~/.coord/bin/coord run --ram 4G --sub <nombre> --label "<qué corre>" -- <comando>`. No use otros comandos de coord. Si tiene una duda para la persona, devuélvamela en su resultado.
+> Pruebe solo lo que usted implementa, nunca la suite completa, en un solo proceso, sin modo vigilancia y en tandas de menos de 30 minutos; si solo cambió textos, no pruebe nada. Corra toda prueba o compilación así, en segundo plano: `~/.coord/bin/coord run --ram 4G --sub <nombre> --label "<qué corre>" -- <comando>`. No use otros comandos de coord. Si tiene una duda para la persona, devuélvamela en su resultado.
 
 ## 8. Al terminar
 

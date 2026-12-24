@@ -80,15 +80,15 @@ Dígale a su agente:
 
 > Use la skill coord-agent. El tablero es https://tablero.example
 
-Con la skill toma un puesto (PC, carpeta del proyecto y sección) con un objetivo, reporta, le pregunta y aplica sus respuestas. A mano: `coord start`, `coord report`, `coord ask`, `coord answers`, `coord applied`, `coord status`. Vea `coord --help`.
+Con la skill toma un puesto (PC, carpeta del proyecto y sección) con un objetivo, reporta, le pregunta y aplica sus respuestas. Una pregunta puede admitir una sola opción o varias. A mano: `coord start`, `coord report`, `coord ask`, `coord answers`, `coord applied`, `coord status`. Vea `coord --help`.
 
 ## coord run
 
 ```sh
-coord run --ram 4G --cpu 4 --wait 30m -- pnpm test
+coord run --ram 4G --cpu 4 -- pnpm test
 ```
 
-Reserva RAM y CPU, espera en la cola si no hay cupo, corre el comando y libera. En cada PC corre una sola prueba pesada a la vez (3 GB o más, o la mitad de los hilos). Termina con el código del comando; con 75 si no hubo cupo a tiempo; con 137 si `coord` la cortó porque la PC se quedaba sin memoria. Si el servidor no responde, igual corre una sola prueba a la vez.
+Reserva RAM y CPU, espera en la cola hasta 2 horas si no hay cupo (`--wait` lo cambia), corre el comando y libera. Los proyectos que usted ordene en Ajustes pasan primero; una prueba que lleva 60 minutos esperando pasa antes que todas. Mientras corre, `coord` dice cada 5 minutos cuánto lleva y, a los 30, pide partirla; no la corta por tiempo. En cada PC corre una sola prueba pesada a la vez (3 GB o más, o la mitad de los hilos). Termina con el código del comando; con 75 si no hubo cupo a tiempo; con 137 si `coord` la cortó porque la PC se quedaba sin memoria. Si el servidor no responde, igual corre una sola prueba a la vez.
 
 ## Seguridad y límites conocidos
 

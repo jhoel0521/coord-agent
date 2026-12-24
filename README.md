@@ -82,15 +82,15 @@ Tell your agent:
 
 > Use the coord-agent skill. The board is https://tablero.example
 
-The skill makes it take a station (PC, project folder and section) with a goal, report, ask you questions and apply your answers. By hand: `coord start`, `coord report`, `coord ask`, `coord answers`, `coord applied`, `coord status`. See `coord --help`.
+The skill makes it take a station (PC, project folder and section) with a goal, report, ask you questions and apply your answers. A question can allow one choice or several. By hand: `coord start`, `coord report`, `coord ask`, `coord answers`, `coord applied`, `coord status`. See `coord --help`.
 
 ## coord run
 
 ```sh
-coord run --ram 4G --cpu 4 --wait 30m -- pnpm test
+coord run --ram 4G --cpu 4 -- pnpm test
 ```
 
-It reserves RAM and CPU, waits in line if there is no room, runs the command and releases. Only one heavy test (3 GB or more, or half the threads) runs per PC. Exit code: the command's; 75 if there was no room in time; 137 if `coord` stopped it because the PC was running out of memory. If the server is down it still runs one test at a time.
+It reserves RAM and CPU, waits in line for up to 2 hours if there is no room (`--wait` changes it), runs the command and releases. The projects you order in Settings go first; a test that has waited 60 minutes goes ahead of all. While it runs, `coord` says every 5 minutes how long it has taken and, after 30, asks to split it; it never stops it for time. Only one heavy test (3 GB or more, or half the threads) runs per PC. Exit code: the command's; 75 if there was no room in time; 137 if `coord` stopped it because the PC was running out of memory. If the server is down it still runs one test at a time.
 
 ## Security and known limits
 
