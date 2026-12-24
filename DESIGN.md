@@ -195,11 +195,12 @@ Tres pestañas: Tablero, Decisiones y Ajustes. «Salir» está dentro de Ajustes
 ### Decisiones
 
 - Tocar una opción responde. La recomendada se distingue con borde y fondo suave del acento y la palabra «Recomendada», no con un bloque macizo.
+- Si la pregunta admite varias, las opciones son casillas y se responde con «Enviar respuesta».
 - «Urgente» se ve igual aquí y en el tablero.
 
 ### Ajustes
 
-Una pantalla, no una ventana, con el mismo ancho y borde que el tablero. Secciones: Disponibilidad, Avisos, PCs y Sesión. En la computadora, a la izquierda el nombre y para qué sirve, y a la derecha los controles; en el celular, uno debajo del otro.
+Una pantalla, no una ventana, con el mismo ancho y borde que el tablero. Secciones: Disponibilidad, Avisos, Orden de la cola, PCs y Sesión. En la computadora, a la izquierda el nombre y para qué sirve, y a la derecha los controles; en el celular, uno debajo del otro.
 
 ### Aprobación
 

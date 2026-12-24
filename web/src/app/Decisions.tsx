@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import { Check, Siren, Star } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
+import { Checkbox } from '../components/Checkbox';
 import { EmptyState, ErrorNotice } from '../components/Notice';
 import { StatusTag } from '../components/Status';
 import { TextArea } from '../components/TextField';
@@ -14,10 +15,32 @@ export type DecisionsProps = { board: Board; filter: Filter };
 
 // Copia de la pregunta: si cambia en el servidor mientras la persona escribe, no se pierde nada.
 type Snapshot = { d: Decision; station: Station };
-type Draft = Snapshot & { text: string };
+// `chosen`: casillas marcadas en las preguntas múltiples.
+type Draft = Snapshot & { text: string; chosen?: string[] };
 type Attempt = Snapshot & { sending?: string; error?: string };
 
 const DRAFTS = 'coord:borradores';
+const MAX_ANSWER = 2000;
+
+const isMultiple = (d: Decision) => !!d.multiple && d.options.length > 0;
+
+/** La respuesta múltiple es texto: las opciones, una por renglón, y al final lo escrito. */
+function composeAnswer(d: Decision, chosen: string[], text: string) {
+  const labels = d.options.map((o) => o.label).filter((label) => chosen.includes(label));
+  return [...labels, text.trim()].filter(Boolean).join('\n');
+}
+
+function parseAnswer(d: Decision) {
+  const rest = d.answer?.split('\n') ?? [];
+  const chosen: string[] = [];
+  for (const { label } of d.options) {
+    const at = rest.indexOf(label);
+    if (at < 0) continue;
+    chosen.push(label);
+    rest.splice(at, 1);
+  }
+  return { chosen, text: rest.join('\n') };
+}
 
 function readDrafts(): Record<number, Draft> {
   try {
@@ -62,7 +85,8 @@ export function Decisions({ board, filter }: DecisionsProps) {
   // Se guarda al momento, no en un efecto: la pantalla puede cerrarse mientras se envía.
   const saveDraft = (id: number, draft: Draft | null) => {
     const all = readDrafts();
-    if (draft?.text) all[id] = draft;
+    // En las múltiples, «nada marcado» también es un cambio que se guarda.
+    if (draft && (draft.chosen || draft.text)) all[id] = draft;
     else delete all[id];
     try {
       sessionStorage.setItem(DRAFTS, JSON.stringify(all));
@@ -119,7 +143,9 @@ export function Decisions({ board, filter }: DecisionsProps) {
   // Las que ya no están pero tienen algo escrito o un error se siguen mostrando.
   const kept: Record<number, Snapshot> = { ...drafts, ...Object.fromEntries(Object.entries(attempts).filter(([, a]) => a.error)) };
   for (const { d, station } of Object.values(kept)) {
-    if (!present.has(d.id)) entries.push({ d: { ...d, answer: null, answered_at: null, applied_at: null }, station, gone: true });
+    const saved = drafts[d.id];
+    const nothing = saved?.chosen && !composeAnswer(d, saved.chosen, saved.text) && !attempts[d.id]?.error;
+    if (!present.has(d.id) && !nothing) entries.push({ d: { ...d, answer: null, answered_at: null, applied_at: null }, station, gone: true });
   }
 
   const shown = entries.filter((e) => matchesFilter(e.station, filter));
@@ -163,9 +189,22 @@ export function Decisions({ board, filter }: DecisionsProps) {
 
     const attempt = attempts[d.id];
     const sending = attempt?.sending;
-    const draft = drafts[d.id]?.text ?? '';
+    const saved = drafts[d.id];
+    const draft = saved?.text ?? '';
+    const multiple = isMultiple(d);
     const options = gone || group === 2 ? [] : d.options;
-    const fieldOpen = group !== 2 && (writing[d.id] || draft !== '' || (!gone && d.options.length === 0));
+    const fieldOpen = !multiple && group !== 2 && (writing[d.id] || draft !== '' || (!gone && d.options.length === 0));
+    const base = parseAnswer(d);
+    const chosen = saved?.chosen ?? base.chosen;
+    const text = saved ? saved.text : base.text;
+    const composed = composeAnswer(d, chosen, text);
+    const tooLong = composed.length > MAX_ANSWER;
+    const unsent = !multiple ? draft : saved ? composeAnswer(d, saved.chosen ?? [], saved.text) : '';
+    // Si queda igual a lo ya respondido no hay borrador y se ve lo del servidor.
+    const edit = (nextChosen: string[], nextText: string) => {
+      const same = nextText === base.text && composeAnswer(d, nextChosen, '') === composeAnswer(d, base.chosen, '');
+      saveDraft(d.id, same ? null : { d, station, chosen: nextChosen, text: nextText });
+    };
     const discard = () => {
       saveDraft(d.id, null);
       forget(d.id);
@@ -208,7 +247,7 @@ export function Decisions({ board, filter }: DecisionsProps) {
         {gone && <ErrorNotice error={attempt?.error ?? 'Esta pregunta cambió o ya no está. Su texto sigue aquí para que lo copie.'} />}
         {!gone && attempt?.error && <ErrorNotice error={attempt.error} />}
 
-        {options.length > 0 && (
+        {!multiple && options.length > 0 && (
           <div className="flex flex-col gap-2" role="group" aria-label="Opciones">
             <p className="text-xs text-muted">{group === 0 ? 'Toque una opción para responder.' : 'Toque otra opción para cambiar su respuesta.'}</p>
             {options.map((option, index) => {
@@ -242,6 +281,48 @@ export function Decisions({ board, filter }: DecisionsProps) {
           </div>
         )}
 
+        {multiple && options.length > 0 && (
+          <div className="flex flex-col gap-2" role="group" aria-label="Opciones">
+            <p className="text-xs text-muted">Puede elegir varias.</p>
+            {options.map((option, index) => (
+              <Checkbox
+                key={index}
+                checked={chosen.includes(option.label)}
+                disabled={sending !== undefined}
+                className={clsx(group === 0 && option.recommended && '!border-accent !bg-[color-mix(in_oklab,var(--color-surface),var(--color-accent)_12%)] enabled:hover:!bg-[color-mix(in_oklab,var(--color-surface),var(--color-accent)_20%)]')}
+                onCheckedChange={(on) => edit(on ? [...chosen, option.label] : chosen.filter((label) => label !== option.label), text)}
+              >
+                <span className="font-semibold">{option.label}</span>
+                {option.detail && <span>{option.detail}</span>}
+                {option.recommended && <span className="inline-flex items-center gap-1 text-xs font-medium"><Star aria-hidden className="size-3.5" />Recomendada</span>}
+              </Checkbox>
+            ))}
+          </div>
+        )}
+
+        {multiple && !gone && group !== 2 && (
+          <form
+            className="flex flex-col gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (composed && composed !== d.answer && !tooLong) void send(entry, composed, true);
+            }}
+          >
+            <TextArea
+              label="Agregar algo con sus palabras (opcional)"
+              value={text}
+              maxLength={MAX_ANSWER}
+              error={tooLong ? `La respuesta pasa de ${MAX_ANSWER} caracteres. Acorte lo escrito o marque menos opciones.` : undefined}
+              readOnly={sending !== undefined}
+              onChange={(event) => edit(chosen, event.target.value)}
+            />
+            <Button type="submit" variant="primary" busy={sending === composed} disabled={sending !== undefined || !composed || composed === d.answer || tooLong} className="self-start">
+              Enviar respuesta
+            </Button>
+          </form>
+        )}
+        {multiple && gone && unsent && <TextArea label="Lo que marcó y escribió" value={unsent} readOnly />}
+
         {fieldOpen && (
           <form
             className="flex flex-col gap-2"
@@ -269,14 +350,14 @@ export function Decisions({ board, filter }: DecisionsProps) {
             )}
           </form>
         )}
-        {!fieldOpen && !gone && group !== 2 && (
+        {!multiple && !fieldOpen && !gone && group !== 2 && (
           <Button variant="ghost" className="self-start" onClick={() => setWriting((all) => ({ ...all, [d.id]: true }))}>
             Responder con sus palabras
           </Button>
         )}
 
-        {group === 2 && draft && <p className={clsx('whitespace-pre-wrap text-muted', wrap)}>Lo que escribió y no se envió: {draft}</p>}
-        {(gone || (group === 2 && draft)) && <Button className="self-start" onClick={discard}>Descartar lo escrito</Button>}
+        {group === 2 && unsent && <p className={clsx('whitespace-pre-wrap text-muted', wrap)}>Lo que escribió y no se envió: {unsent}</p>}
+        {(gone || (group === 2 && unsent)) && <Button className="self-start" onClick={discard}>Descartar lo escrito</Button>}
         {group === 2 && (
           <Button
             className="self-start"

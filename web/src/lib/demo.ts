@@ -30,6 +30,8 @@ const board: Board = {
   updated_at: ago(5),
   push_key: 'demo',
   clock: { quiet: false, mode: 'auto', quiet_from: '22:00', quiet_to: '08:00', next: nextSlot() },
+  // demo-anterior ya no está en el tablero.
+  settings: { project_order: ['demo-tienda', 'demo-anterior'] },
   stations: [
     station({ id: 1, host_id: 1, project: 'demo-app', section: 'backend', goal: 'Resolver todas las issues',
       done: 12, total: 30, note: 'Corriendo las pruebas de pagos' }),
@@ -80,6 +82,19 @@ const board: Board = {
       options: [{ label: 'CSV', recommended: true }, { label: 'PDF', recommended: false }] }),
     decision({ id: 3, station_id: 2, question: '¿Uso el menú abajo en el celular?', answer: 'Sí, abajo',
       answered_at: ago(10), options: [{ label: 'Sí, abajo', recommended: true }, { label: 'Arriba', recommended: false }] }),
+    decision({ id: 4, station_id: 6, multiple: true, question: '¿Qué datos pido en el formulario de contacto?',
+      options: [
+        { label: 'Nombre', recommended: true },
+        { label: 'Correo', detail: 'Para poder responder.', recommended: true },
+        { label: 'Teléfono', recommended: false },
+      ] }),
+    decision({ id: 5, station_id: 8, multiple: true, question: '¿Qué formas de pago acepto?',
+      answer: 'Tarjeta\nTransferencia\nY efectivo al entregar', answered_at: ago(6),
+      options: [
+        { label: 'Tarjeta', recommended: true },
+        { label: 'Transferencia', recommended: false },
+        { label: 'Pago en cuotas', recommended: false },
+      ] }),
   ],
   hosts: [
     { id: 1, name: 'PC-1', os: 'windows', ram_total_mb: 32768, ram_free_mb: 14200, cpu_threads: 16, cpu_pct: 42,
@@ -106,7 +121,7 @@ const board: Board = {
 
 // ?demo=vacio: el tablero del primer día.
 const empty = (): Board => ({
-  ...board, updated_at: null, stations: [], cards: [], decisions: [], hosts: [], leases: [],
+  ...board, updated_at: null, settings: { project_order: [] }, stations: [], cards: [], decisions: [], hosts: [], leases: [],
 });
 
 let loggedIn = true;
@@ -146,6 +161,10 @@ export async function demoRequest(method: string, path: string, body?: unknown):
   if (route === 'DELETE decisions') board.decisions = board.decisions.filter((d) => d.id !== num);
   if (route === 'PUT settings') {
     Object.assign(board.clock, input, { quiet: input.mode === 'away' });
+  }
+  if (route === 'PUT project-order') {
+    board.settings = { project_order: input.projects };
+    return structuredClone(board.settings);
   }
   if (route === 'PATCH hosts') Object.assign(board.hosts.find((h) => h.id === num) ?? {}, input);
   if (route === 'DELETE credentials') {

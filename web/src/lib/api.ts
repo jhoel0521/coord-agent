@@ -1,6 +1,6 @@
 import { MutationCache, QueryCache, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
-  AnswerInput, Board, CardsReadInput, HostInput, LoginInput, LoginRequest,
+  AnswerInput, Board, CardsReadInput, HostInput, LoginInput, LoginRequest, ProjectOrderInput,
   PushSubscribeInput, PushTestInput, PushUnsubscribeInput, ResolveLoginInput, Session, SettingsInput,
 } from './types';
 
@@ -126,10 +126,11 @@ export function useLogout() {
 }
 
 /** Acción que cambia el tablero. Se vuelve a pedir también si falla: un 409 significa que algo cambió. */
-function useBoardAction<V>(mutationFn: (vars: V) => Promise<void>) {
+function useBoardAction<V>(mutationFn: (vars: V) => Promise<void>, scope?: { id: string }) {
   const client = useQueryClient();
   return useMutation({
     mutationFn,
+    scope,
     onSettled: () => client.invalidateQueries({ queryKey: ['board'] }),
   });
 }
@@ -145,6 +146,10 @@ export const useDeleteDecision = () => useBoardAction((id: number) => request('D
 
 export const useSaveSettings = () =>
   useBoardAction((input: SettingsInput) => request('PUT', '/settings', input));
+
+// Con `scope` los cambios seguidos salen de a uno y no llegan cruzados.
+export const useSaveProjectOrder = () =>
+  useBoardAction((input: ProjectOrderInput) => request('PUT', '/project-order', input), { id: 'project-order' });
 
 export const useUpdateHost = () =>
   useBoardAction(({ id, ...input }: HostInput & { id: number }) => request('PATCH', `/hosts/${id}`, input));

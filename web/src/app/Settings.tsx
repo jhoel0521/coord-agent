@@ -1,13 +1,15 @@
+import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
 import { ErrorNotice } from '../components/Notice';
 import { RadioGroup } from '../components/RadioGroup';
+import { Select } from '../components/Select';
 import { TextField } from '../components/TextField';
 import { toast } from '../components/Toast';
 import {
   useLogout, usePushSubscribe, usePushTest, usePushUnsubscribe, useRemoveStation, useRevokeCredential,
-  useSaveSettings, useUpdateHost,
+  useSaveProjectOrder, useSaveSettings, useUpdateHost,
 } from '../lib/api';
 import { formatTime, osName, timeAgo, toolName } from '../lib/format';
 import { currentSubscription, pushState, subscribe, type PushState } from '../lib/push';
@@ -29,6 +31,10 @@ export function Settings({ board }: SettingsProps) {
 
       <Section title="Avisos" purpose="Para enterarse en este dispositivo sin tener el tablero abierto.">
         <Notifications pushKey={board.push_key} />
+      </Section>
+
+      <Section title="Orden de la cola" purpose="Los proyectos de esta lista pasan primero, de arriba abajo. Los demás van por orden de llegada. Quien lleve una hora esperando pasa adelante.">
+        <ProjectOrder board={board} />
       </Section>
 
       <Section title="PCs" purpose="Cuánto dejan libre las pruebas y quién está conectado en cada una.">
@@ -108,6 +114,105 @@ function Availability({ board }: { board: Board }) {
         {save.isPending ? 'Guardando…' : `Próximo reporte: ${formatTime(clock.next, board.tz, board.now)}.`}
       </p>
     </>
+  );
+}
+
+const MAX_PROJECTS = 50;
+type RowAction = 'up' | 'down' | 'remove';
+
+function ProjectOrder({ board }: { board: Board }) {
+  const save = useSaveProjectOrder();
+  // Mientras se guarda se ve el orden pedido; si falla, vuelve el del servidor.
+  const list = save.isPending ? save.variables.projects : board.settings?.project_order ?? [];
+  const others = [...new Set(board.stations.map((s) => s.project))]
+    .filter((project) => !list.includes(project))
+    .sort((a, b) => a.localeCompare(b, 'es'));
+  const root = useRef<HTMLDivElement>(null);
+  const next = useRef<{ list?: string; project?: string; action: RowAction } | null>(null);
+
+  // Al reordenar, el navegador suelta el foco: se pone de nuevo cuando la lista ya cambió.
+  useEffect(() => {
+    const target = next.current;
+    if (!target || (target.list !== undefined && target.list !== JSON.stringify(list))) return;
+    next.current = null;
+    // Después de que el selector devuelva el foco a su botón.
+    setTimeout(() => {
+      const buttons = [...(root.current?.querySelectorAll<HTMLElement>('[data-action]') ?? [])];
+      const row = buttons.filter((b) => b.dataset.project === target.project && !b.hasAttribute('disabled'));
+      const element = row.find((b) => b.dataset.action === target.action) ?? row[0]
+        ?? root.current?.querySelector<HTMLElement>('[role="combobox"]') ?? root.current;
+      element?.focus({ preventScroll: true });
+      // Para que la cabecera fija no tape la fila.
+      element?.scrollIntoView({ block: 'nearest' });
+    });
+  });
+
+  const change = (projects: string[], project?: string, action?: RowAction) => {
+    next.current = action ? { list: JSON.stringify(projects), project, action } : null;
+    save.mutate({ projects }, {
+      onSuccess: () => toast.success('Orden guardado.', { id: 'orden', duration: 2500 }),
+      // La lista vuelve a la del servidor y las filas se mueven otra vez.
+      onError: () => {
+        const inside = document.activeElement === document.body || root.current?.contains(document.activeElement);
+        if (action && inside) next.current = { project, action };
+      },
+    });
+  };
+
+  const move = (from: number, step: -1 | 1) => {
+    const to = from + step;
+    const projects = [...list];
+    const [project] = projects.splice(from, 1);
+    projects.splice(to, 0, project!);
+    // En una punta ese botón queda deshabilitado: el foco pasa al contrario.
+    const action = to === 0 ? 'down' : to === projects.length - 1 ? 'up' : step < 0 ? 'up' : 'down';
+    change(projects, project, action);
+  };
+
+  const remove = (index: number) => {
+    const projects = list.filter((_, i) => i !== index);
+    change(projects, projects[Math.min(index, projects.length - 1)], 'remove');
+  };
+
+  // Si era el último disponible, el selector desaparece: el foco va al proyecto agregado.
+  const add = (project: string) => {
+    const selectorLeaves = others.length <= 1 || list.length + 1 >= MAX_PROJECTS;
+    change([...list, project], project, selectorLeaves ? 'up' : undefined);
+  };
+
+  const icon = 'w-11 shrink-0 scroll-mt-28 !px-0 md:w-9';
+
+  return (
+    <div ref={root} tabIndex={-1} className="flex min-w-0 flex-col gap-3">
+      {list.length === 0 ? (
+        <p className="text-muted">Ningún proyecto tiene prioridad.</p>
+      ) : (
+        <ol aria-label="Proyectos con prioridad" className="flex flex-col divide-y divide-hairline">
+          {list.map((project, index) => (
+            <li key={project} className="flex items-center gap-2 py-2">
+              <span aria-hidden className="w-6 shrink-0 text-muted tabular-nums">{index + 1}.</span>
+              <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{project}</span>
+              <Button className={icon} data-project={project} data-action="up" aria-label={`Subir ${project}`} disabled={index === 0} onClick={() => move(index, -1)}>
+                <ArrowUp aria-hidden className="size-4" />
+              </Button>
+              <Button className={icon} data-project={project} data-action="down" aria-label={`Bajar ${project}`} disabled={index === list.length - 1} onClick={() => move(index, 1)}>
+                <ArrowDown aria-hidden className="size-4" />
+              </Button>
+              <Button variant="ghost" className={icon} data-project={project} data-action="remove" aria-label={`Quitar ${project}`} onClick={() => remove(index)}>
+                <X aria-hidden className="size-4" />
+              </Button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {others.length > 0 && list.length < MAX_PROJECTS && (
+        <Select label="Agregar un proyecto" placeholder="Elija un proyecto" value="" onValueChange={add}
+          options={others.map((project) => ({ value: project, label: project }))} />
+      )}
+      {list.length >= MAX_PROJECTS && <p className="text-muted">La lista admite hasta {MAX_PROJECTS} proyectos.</p>}
+      {save.isError && <ErrorNotice error={save.error} />}
+      <p role="status" className="sr-only">{save.isPending ? 'Guardando…' : ''}</p>
+    </div>
   );
 }
 

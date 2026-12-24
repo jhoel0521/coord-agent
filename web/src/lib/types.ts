@@ -60,6 +60,7 @@ export interface Decision {
   context: string | null;
   example: string | null;
   options: DecisionOption[];
+  multiple?: boolean; // un servidor anterior no lo manda
   urgent: boolean;
   answer: string | null;
   answered_at: string | null;
@@ -115,6 +116,7 @@ export interface Board {
   updated_at: string | null;
   push_key: string;
   clock: BoardClock;
+  settings?: { project_order?: string[] }; // un servidor anterior no lo manda
   stations: Station[];
   cards: Card[];
   decisions: Decision[];
@@ -159,6 +161,10 @@ export interface SettingsInput {
   mode: Mode;
   quiet_from: string;
   quiet_to: string;
+}
+
+export interface ProjectOrderInput {
+  projects: string[];
 }
 
 export interface HostInput {
