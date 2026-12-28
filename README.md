@@ -26,7 +26,7 @@ You need a domain with HTTPS in front of the `web` service (port 80).
 
 **Coolify**
 
-1. New resource from this repository, branch `release`, build pack Docker Compose, file `/docker-compose.coolify.yml`.
+1. New resource from this repository, branch `main`, build pack Docker Compose, file `/docker-compose.coolify.yml`.
 2. Set `COORD_DOMAIN` (for example `tablero.example`, without `https://`). Optional: `COORD_TZ` (your time zone, default `UTC`) and `COORD_ADMIN_USER` (default `admin`).
 3. Assign `https://<your domain>` to the `web` service only.
 4. Deploy. Coolify generates the password: see `SERVICE_PASSWORD_ADMIN` in the variables.

@@ -24,7 +24,7 @@ Necesita un dominio con HTTPS delante del servicio `web` (puerto 80).
 
 **Coolify**
 
-1. Recurso nuevo desde este repositorio, rama `release`, tipo Docker Compose, archivo `/docker-compose.coolify.yml`.
+1. Recurso nuevo desde este repositorio, rama `main`, tipo Docker Compose, archivo `/docker-compose.coolify.yml`.
 2. Ponga `COORD_DOMAIN` (por ejemplo `tablero.example`, sin `https://`). Opcionales: `COORD_TZ` (su zona horaria; si falta, `UTC`) y `COORD_ADMIN_USER` (si falta, `admin`).
 3. Asigne `https://<su dominio>` solo al servicio `web`.
 4. Despliegue. Coolify genera la contraseña: está en la variable `SERVICE_PASSWORD_ADMIN`.

@@ -2,7 +2,7 @@ name: comprobaciones
 
 on:
   push:
-    branches: [release]
+    branches: [main]
 
 permissions:
   contents: read
