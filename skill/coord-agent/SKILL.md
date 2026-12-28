@@ -78,10 +78,10 @@ Escriba para la persona: español simple, de usted, qué pasa y qué necesita. S
 
 En Claude Code (si `CronCreate`, `CronList` y `CronDelete` no están cargadas, cárguelas con ToolSearch):
 
-- Al empezar o retomar, y en cada reporte: mire `CronList` y reponga hasta tener **8 tareas de una sola vez** (`CronCreate` con `recurring: false`) a partir de la hora del próximo reporte: cada 30 minutos si la persona está disponible, cada hora si no.
-- El texto de cada tarea: `Reporte del tablero: use la skill coord-agent, aplique las respuestas, reporte y reponga el reloj.`
-- Si la disponibilidad cambió, borre las pendientes con `CronDelete` y créelas de nuevo.
-- Al terminar el trabajo (`done`), bórrelas.
+- Tenga **una sola alarma**: la del próximo reporte. Al empezar o retomar, y después de cada reporte, mire `CronList`, borre con `CronDelete` las otras alarmas del tablero y cree una con `CronCreate` (`recurring: false`) a la hora que muestra `coord`.
+- El texto de la alarma: `Reporte del tablero: use la skill coord-agent, aplique las respuestas, reporte y ponga la próxima alarma.`
+- Si la persona le escribe y ya no hay alarma, reporte y póngala de nuevo.
+- Al terminar el trabajo (`done`), bórrela.
 
 En una herramienta sin reloj propio: reporte al terminar cada tarea.
 

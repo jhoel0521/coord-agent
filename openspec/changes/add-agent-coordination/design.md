@@ -126,7 +126,7 @@ Compilarlo en el servidor pondría en riesgo a las otras aplicaciones. Actions p
 
 ### 10. El reloj de cada agente
 
-El servidor no despierta a nadie. En Claude Code, la skill crea con `CronCreate` tareas de una sola vez, ocho por delante a partir de `next_report_at`, que `coord` muestra en la hora local de la PC: cada 30 minutos si `human.available`, cada hora si no. En cada reporte, y al empezar o retomar una sesión, mira `CronList` y repone las que falten; si `human.available` cambió, borra las pendientes y las vuelve a crear. Las tareas que se repiten llegan hasta 30 minutos tarde, y las de una vez, hasta 90 segundos antes. Por eso un reporte hasta 2 minutos antes de la hora cuenta como el de esa hora: al responder `/report`, la API calcula `next_report_at` y `human` con la hora actual más 2 minutos. El tablero, `start` y `status` usan la hora actual.
+El servidor no despierta a nadie. En Claude Code, la skill deja con `CronCreate` una sola tarea de una vez, la de `next_report_at`, que `coord` muestra en la hora local de la PC: a los 30 minutos si `human.available`, a la hora si no. Cada reporte, y cada inicio o vuelta de sesión, borra las que sobren y pone la siguiente. Antes eran ocho por delante; la persona las quitó porque le llenaban la lista. Si un reporte falla, la cadena se corta hasta que la persona escriba. Las tareas que se repiten llegan hasta 30 minutos tarde, y las de una vez, hasta 90 segundos antes. Por eso un reporte hasta 2 minutos antes de la hora cuenta como el de esa hora: al responder `/report`, la API calcula `next_report_at` y `human` con la hora actual más 2 minutos. El tablero, `start` y `status` usan la hora actual.
 
 ### 11. Despliegue detrás de otro proxy
 
