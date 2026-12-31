@@ -287,7 +287,8 @@ fn drive(
         match turn.step(&Facts { locked, free_mb: host.ram_free_mb, elapsed: start.elapsed() }) {
             Step::Run => break,
             Step::Keep(text) => text.into_iter().for_each(&mut tell),
-            Step::GiveUp => {
+            Step::GiveUp(text) => {
+                text.into_iter().for_each(&mut tell);
                 say("se venció la espera y el comando no corrió. Vuelva a intentarlo o dé más tiempo con --wait.");
                 end(lease.as_deref(), "cancelled", None, 0);
                 return Ok(75);

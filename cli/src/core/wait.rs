@@ -33,7 +33,8 @@ pub enum Step {
     /// Seguir esperando y, si hay texto, decirlo.
     Keep(Option<String>),
     /// Se venció la espera.
-    GiveUp,
+    /// Con el motivo, por si no se alcanzó a decir.
+    GiveUp(Option<String>),
 }
 
 #[derive(PartialEq, Debug)]
@@ -80,7 +81,7 @@ impl Wait {
             text = Some(format!("esperando RAM libre: hacen falta {need} MB"));
         }
         // Después de lo anterior: aunque el tablero haya tardado, con lugar se corre.
-        if facts.elapsed >= self.limit { Step::GiveUp } else { Step::Keep(text) }
+        if facts.elapsed >= self.limit { Step::GiveUp(text) } else { Step::Keep(text) }
     }
 
     /// Lo que contestó el tablero. Sin tablero ya no se escucha.
@@ -160,7 +161,7 @@ mod tests {
     fn the_wait_has_a_limit() {
         for number in [None, Some("9")] {
             let wait = Wait::new(100, HOUR, number);
-            assert_eq!(step(&wait, false, 0, HOUR), Step::GiveUp);
+            assert!(matches!(step(&wait, false, 0, HOUR), Step::GiveUp(_)));
         }
     }
 

@@ -52,6 +52,9 @@ pub fn tree(pc: &Pc) -> (Running, Vec<u32>, Cleanup) {
     let mut pids = read_pids(&file);
     let cleanup = Cleanup(pids.clone());
     pids.truncate(known());
+    // En Mac se los busca cada medio segundo.
+    #[cfg(target_os = "macos")]
+    thread::sleep(Duration::from_millis(1000));
     (running, pids, cleanup)
 }
 

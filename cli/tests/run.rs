@@ -395,6 +395,10 @@ fn without_server_waits_for_free_ram() {
     assert_eq!((done.code, done.out.as_str()), (75, ""), "{}", done.err);
     assert!(done.err.contains("hacen falta 3172 MB"), "{}", done.err);
 
+    // Aunque venza en el primer intento, dice por qué.
+    let done = pc.run(&["--ram", "100M", "--wait", "0s", "--", "node", "-e", "console.log('no')"]);
+    assert!(done.code == 75 && done.err.contains("hacen falta 3172 MB"), "{} {}", done.code, done.err);
+
     let running = pc.start(&["--ram", "100M", "--", "node", "-e", "console.log('si')"]);
     thread::sleep(Duration::from_millis(600));
     pc.free_ram(3172);
