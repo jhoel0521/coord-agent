@@ -1,0 +1,67 @@
+/* Valores de .ux/standard/tokens.json. Si cambia uno, cambia en los dos lados. */
+:root {
+  color-scheme: light dark;
+
+  --bg: #f4f7fb;
+  --surface: #ffffff;
+  --raised: #eaeff7;
+  --border: #7a8699;
+  --hairline: #d5dde8;
+  --text: #0b0f19;
+  --text-muted: #4f5b6e;
+  --action: #0b6b85;
+  --action-soft: #e3eef2;
+  --on-action: #ffffff;
+  --success: #176b3a;
+  --warning: #8a4b00;
+  --danger: #b4232c;
+  --info: #4648c8;
+  --focus: #0b0f19;
+
+  /* El menú es de tinta en los dos modos. */
+  --shell: #080c16;
+  --shell-raised: #1a2233;
+  --shell-text: #eef2f9;
+  --shell-muted: #a3afc2;
+  --shell-action: #00d2ff;
+  --shell-on-action: #080c16;
+
+  --control: 3rem;
+  --menu: 4rem;
+  --rail: 5.75rem;
+
+  --quick: 140ms;
+  --base: 220ms;
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --shadow-float: 0 12px 32px -8px rgb(8 12 22 / 0.35);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root {
+    --control: 2.5rem;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #080c16;
+    --surface: #101624;
+    --raised: #1a2233;
+    --border: #6b7890;
+    --hairline: #263043;
+    --text: #eef2f9;
+    --text-muted: #a3afc2;
+    --action: #00d2ff;
+    --action-soft: #0c2c3c;
+    --on-action: #080c16;
+    --success: #4ade80;
+    --warning: #fbbf24;
+    --danger: #ff8a8a;
+    --info: #a5a8ff;
+    --focus: #eef2f9;
+
+    /* En oscuro el fondo ya es tinta: el menú sube un paso para no perderse. */
+    --shell: #101624;
+  }
+}

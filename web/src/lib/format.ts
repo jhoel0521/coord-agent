@@ -1,95 +1,127 @@
-import type { HostDetail, Lease } from './types';
+import type { LastEvent, StationStatus } from './types';
 
-// El idioma va fijo: en varios países el navegador usaría punto decimal.
+const LOCALE = 'es';
+const clockFormat = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const dayFormat = new Intl.DateTimeFormat(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' });
+const shortDay = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' });
+const yearDay = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' });
+const decimal = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
 
-/** "14:30" en la zona `tz`; si no es el día de `now`, "22 dic, 14:30". */
-export function formatTime(iso: string, tz: string, now?: string): string {
-  const day = (value: string) =>
-    new Intl.DateTimeFormat('es', { timeZone: tz, day: 'numeric', month: 'short' }).format(new Date(value));
-  const time = new Intl.DateTimeFormat('es', {
-    timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).format(new Date(iso));
-  return now !== undefined && day(iso) !== day(now) ? `${day(iso)}, ${time}` : time;
+export const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** El servidor cuenta lo sin leer hasta 100: desde ahí no se sabe cuánto más hay. */
+export const howMany = (n: number): string => (n > 99 ? 'más de 99' : String(n));
+
+export const timeOf = (at: string | number): string => clockFormat.format(new Date(at));
+
+function daysAgo(at: string | number): number {
+  const midnight = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return Math.round((midnight(new Date()) - midnight(new Date(at))) / 86_400_000);
 }
 
-/** Se compara con `board.now`, no con el reloj del dispositivo. */
-export function timeAgo(iso: string, now: string): string {
-  const minutes = Math.floor((Date.parse(now) - Date.parse(iso)) / 60_000);
-  if (minutes < 1) return 'hace un momento';
-  if (minutes < 60) return `hace ${minutes} min`;
-  if (minutes < 24 * 60) return `hace ${Math.floor(minutes / 60)} h`;
-  const days = Math.floor(minutes / (24 * 60));
-  return days === 1 ? 'hace 1 día' : `hace ${days} días`;
+export function dayOf(at: string): string {
+  const days = daysAgo(at);
+  if (days === 0) return 'Hoy';
+  if (days === 1) return 'Ayer';
+  const date = new Date(at);
+  return date.getFullYear() === new Date().getFullYear() ? dayFormat.format(date) : yearDay.format(date);
 }
 
-/** 4096 → "4,0 GB" */
-export function formatGb(mb: number): string {
-  const gb = new Intl.NumberFormat('es', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(mb / 1024);
-  return `${gb} GB`;
+/** Para listas: la hora si es de hoy; si no, el día. */
+export function shortWhen(at: string): string {
+  const days = daysAgo(at);
+  if (days === 0) return timeOf(at);
+  if (days === 1) return 'Ayer';
+  return shortDay.format(new Date(at));
 }
 
-/** 300 → "300 MB"; desde 1 GB, como `formatGb`. */
-export function formatMemory(mb: number): string {
-  return mb < 1024 ? `${Math.round(mb)} MB` : formatGb(mb);
+/** Día y hora completos. */
+export function fullWhen(at: string): string {
+  const days = daysAgo(at);
+  const day = days === 0 ? 'hoy' : days === 1 ? 'ayer' : shortDay.format(new Date(at));
+  return `${day} a las ${timeOf(at)}`;
 }
 
-/** 12.5 → "12,5 %" */
-export function formatPercent(value: number): string {
-  return `${new Intl.NumberFormat('es', { maximumFractionDigits: 1 }).format(value)} %`;
-}
-
-/** 4800 → "1 h 20 min" */
-function formatMinutes(seconds: number): string {
-  const minutes = Math.max(1, Math.round(seconds / 60));
+export function duration(seconds: number): string {
+  if (seconds < 60) return 'menos de 1 min';
+  const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes} min`;
-  return [`${Math.floor(minutes / 60)} h`, minutes % 60 > 0 && `${minutes % 60} min`].filter(Boolean).join(' ');
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 && hours < 6 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  return plural(Math.floor(hours / 24), 'día', 'días');
 }
 
-/** Cuánto lleva y cuánto le falta a una prueba en marcha; null si el servidor no lo manda. */
-export function leaseTime({ elapsed_s, remaining_s, estimate }: Lease): string | null {
-  const elapsed = elapsed_s == null ? null : elapsed_s < 60 ? 'Lleva menos de 1 min' : `Lleva ${formatMinutes(elapsed_s)}`;
-  const left = () => {
-    if (estimate === 'past') return 'debería terminar pronto';
-    if (estimate === 'slow') return 'tarda más de lo normal';
-    if (estimate === 'none') return 'tiempo restante: sin datos todavía';
-    if (estimate !== 'ok' || remaining_s == null) return null;
-    const minutes = Math.round(remaining_s / 60);
-    return minutes >= 2 && minutes < 60 ? `le faltan unos ${minutes} min` : `le falta cerca de ${formatMinutes(remaining_s)}`;
-  };
-  return [elapsed, left()].filter(Boolean).join(' · ') || null;
+export function ago(at: string): string {
+  const seconds = Math.max(0, (Date.now() - new Date(at).getTime()) / 1000);
+  return seconds < 60 ? 'hace un momento' : `hace ${duration(seconds)}`;
 }
 
-/** 0 a 100; null si todavía no hay total. */
-export function percent(done: number, total: number): number | null {
-  if (total <= 0) return null;
-  return Math.min(100, Math.max(0, Math.round((done / total) * 100)));
-}
+export const gigas = (mb: number): string => `${decimal.format(mb / 1024)} GB`;
+export const memory = (mb: number): string => (mb < 1024 ? `${Math.round(mb)} MB` : gigas(mb));
+export const percent = (n: number): string => `${Math.round(n)} %`;
 
-/** Una PC sin señales: 75 minutos sin dar noticias. */
-export function noSignal(seenAt: string | null, now: string): boolean {
-  return seenAt === null || Date.parse(now) - Date.parse(seenAt) >= 75 * 60_000;
-}
-
-export type MonitorState = 'off' | 'waiting' | 'active' | 'silent';
-
-/** Los datos del monitor vencen a los 10 minutos. */
-export function monitorState({ monitor, tasks_at }: Pick<HostDetail, 'monitor' | 'tasks_at'>, now: string): MonitorState {
-  if (!monitor) return 'off';
-  if (!tasks_at) return 'waiting';
-  return Date.parse(now) - Date.parse(tasks_at) < 10 * 60_000 ? 'active' : 'silent';
-}
-
-const tools: Record<string, string> = {
-  'claude-code': 'Claude Code', claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini',
+const TOOLS: Record<string, string> = {
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
+  agy: 'Antigravity',
+  gemini: 'Gemini',
+  opencode: 'OpenCode',
+  cursor: 'Cursor',
   monitor: 'Monitor de la PC',
 };
-const systems: Record<string, string> = { windows: 'Windows', linux: 'Linux', macos: 'macOS', darwin: 'macOS' };
 
-/** Nombre para mostrar de una herramienta; una desconocida se ve como llega. */
 export function toolName(tool: string): string {
-  return tools[tool.toLowerCase()] ?? tool;
+  return TOOLS[tool] ?? tool.charAt(0).toUpperCase() + tool.slice(1).replaceAll('-', ' ');
 }
 
-export function osName(os: string): string {
-  return systems[os.toLowerCase()] ?? os;
+const SYSTEMS: Record<string, string> = { linux: 'Linux', windows: 'Windows', macos: 'Mac', darwin: 'Mac' };
+export const systemName = (os: string | null): string => (os ? (SYSTEMS[os.toLowerCase()] ?? os) : 'Sistema sin datos');
+
+export const STATUS: Record<StationStatus, string> = {
+  working: 'Trabajando',
+  waiting: 'Espera su respuesta',
+  blocked: 'Bloqueado',
+  idle: 'Sin tareas',
+  done: 'Terminó',
+};
+
+/** «Usted: …», «Pregunta: …»: qué pasó por última vez, en un renglón. */
+export function lastLine(event: LastEvent): string {
+  const text = event.excerpt.replace(/\s+/g, ' ').trim();
+  switch (event.kind) {
+    case 'message':
+      return event.author === 'person' ? `Usted: ${text}` : text;
+    case 'task':
+      return `Usted dio una tarea: ${text}`;
+    case 'task_declined':
+      return `No puede hacer la tarea: ${text}`;
+    case 'question':
+      return `Pregunta: ${text}`;
+    case 'answer':
+      return `Usted respondió: ${text}`;
+    case 'applied':
+      return `Resultado: ${text}`;
+    case 'card_started':
+      return `Empezó: ${text}`;
+    case 'card_done':
+      return `Terminó: ${text}`;
+    case 'card_important':
+      return `Importante: ${text}`;
+    case 'card_read':
+      return `Usted leyó: ${text}`;
+    case 'card_unread':
+      return `Usted volvió a dejar sin leer: ${text}`;
+    case 'note':
+      return `Nota: ${text}`;
+    case 'blocked':
+      return `Bloqueado: ${text}`;
+    case 'test_killed':
+      return `Prueba cortada: ${text}`;
+  }
 }
+
+export const letters = (text: string): number => [...text].length;
+
+/** Solo enlaces web: un agente podría mandar otra cosa. */
+export const safeUrl = (url: string | null | undefined): string | null => (url && /^https?:\/\//i.test(url) ? url : null);

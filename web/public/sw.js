@@ -15,13 +15,14 @@ self.addEventListener('push', (event) => {
     badge: '/icons/badge-96.png',
     tag: data.tag || undefined,
     renotify: Boolean(data.tag),
-    data: { url: data.url },
+    data: { path: data.path, url: data.url },
   }));
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  event.waitUntil(open(event.notification.data?.url));
+  const { path, url } = event.notification.data ?? {};
+  event.waitUntil(open(path || url));
 });
 
 async function open(address) {
@@ -30,14 +31,12 @@ async function open(address) {
   if (url.origin !== home.origin) url = home;
 
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  // Solo el tablero: una pantalla de aprobación abierta no se toca.
-  const board = windows.find((w) => new URL(w.url).pathname === '/');
+  // Aprobar una PC o entrar no se interrumpe.
+  const board = windows.find((w) => !/^\/(activar|entrar)\/?$/.test(new URL(w.url).pathname));
   if (board) {
     try {
       const focused = await board.focus();
-      const tab = (u) => u.searchParams.get('tab') ?? 'tablero';
-      // La pestaña se lee al cargar: si es otra, hay que navegar.
-      if (tab(new URL(focused.url)) !== tab(url)) await focused.navigate(url.href);
+      if (focused.url !== url.href) await focused.navigate(url.href);
       return;
     } catch {
       // No se pudo usar esa ventana: se abre otra.

@@ -1,95 +1,77 @@
-import { TriangleAlert } from 'lucide-react';
-import { type ComponentProps, useState } from 'react';
-import { Button } from '../components/Button';
-import { Logo } from '../components/Logo';
-import { PasswordField } from '../components/PasswordField';
-import { TextField } from '../components/TextField';
-import { useLogin } from '../lib/api';
+import { useEffect, useRef, useState } from 'react';
+import { ApiError, api, messageOf } from '../lib/api';
+import { boardStore } from '../lib/board';
+import { go } from '../lib/router';
+import { Button, IconButton } from '../ui/Button';
+import { Door } from '../ui/Door';
+import { EyeIcon, EyeSlashIcon, WarningCircleIcon } from '../ui/icons';
+import { Field, Notice } from '../ui/parts';
 
-export function Login() {
-  const login = useLogin();
-  const [missing, setMissing] = useState({ user: false, password: false });
+export function Login({ next }: { next: string }) {
+  const [user, setUser] = useState('');
+  const [password, setPassword] = useState('');
+  const [shown, setShown] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
 
-  const clear = () => {
-    setMissing({ user: false, password: false });
-    if (login.isError) login.reset();
-  };
-
-  // No navega: en /activar se perdería el código.
-  const submit: ComponentProps<'form'>['onSubmit'] = (event) => {
-    event.preventDefault();
-    if (login.isPending) return;
-    // Se lee del formulario: el autocompletado del navegador no siempre avisa los cambios.
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const user = String(data.get('username'));
-    const password = String(data.get('password'));
-    setMissing({ user: !user, password: !password });
-    if (!user || !password) {
-      login.reset();
-      form.querySelector<HTMLInputElement>(`[name="${user ? 'password' : 'username'}"]`)?.focus();
-      return;
+  useEffect(() => {
+    // Quien ya entró no necesita esta página. Si falla, igual se puede intentar entrar.
+    api<{ logged_in: boolean }>('GET', '/session').then(
+      (s) => s.logged_in && enter(),
+      () => {},
+    );
+    function enter(): void {
+      boardStore.set((s) => ({ ...s, signedOut: false }));
+      go(next, { replace: true });
     }
-    // Tras el rechazo se vuelve a escribir la contraseña sin buscar el campo.
-    const field = form.elements.namedItem('password') as HTMLInputElement;
-    login.mutate({ user, password }, { onError: () => { field.focus(); field.select(); } });
-  };
+  }, [next]);
 
-  const error = missing.user || missing.password
-    ? (missing.user && missing.password ? 'Escriba su usuario y su contraseña.' : missing.user ? 'Escriba su usuario.' : 'Escriba su contraseña.')
-    : login.error?.message;
-  const rejected = (login.error as { status?: number } | null)?.status === 401;
+  const submit = async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api('POST', '/login', { user: user.trim(), password });
+      boardStore.set((s) => ({ ...s, signedOut: false }));
+      go(next, { replace: true });
+    } catch (cause) {
+      setError(messageOf(cause));
+      setBusy(false);
+      if (cause instanceof ApiError && cause.status === 401) form.current?.querySelector<HTMLInputElement>('[name=password]')?.select();
+    }
+  };
 
   return (
-    <main className="grid min-h-dvh place-items-center p-4 md:p-6">
-      <div className="flex w-full max-w-[360px] flex-col gap-6">
-        <header className="flex flex-col items-center gap-4 text-center">
-          <h1>
-            <Logo className="h-14 w-auto" />
-            <span className="sr-only">: entrar</span>
-          </h1>
-          {/* La frase y el error comparten un lugar de alto fijo: el botón no se mueve.
-              El ícono va dentro del renglón para que el error siga en el eje aunque ocupe dos. */}
-          <div id="login-message" className="grid min-h-12 w-full place-items-center">
-            <div role="alert" className="col-start-1 row-start-1">
-              {error && (
-                <p className="text-balance text-danger">
-                  <TriangleAlert aria-hidden className="mr-1 inline size-4 align-[-3px]" />{error}
-                </p>
-              )}
-            </div>
-            {!error && <p className="col-start-1 row-start-1 text-muted">Vea qué hacen sus agentes y respóndales.</p>}
-          </div>
-        </header>
-        <form noValidate onSubmit={submit} onInput={clear} className="flex flex-col gap-6">
-          <div className="flex flex-col gap-4">
-            <TextField
-              label="Usuario"
-              name="username"
-              autoComplete="username"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              required
-              readOnly={login.isPending}
-              invalid={missing.user || rejected}
-              aria-describedby="login-message"
-              className="md:!h-11"
-            />
-            <PasswordField
-              label="Contraseña"
-              name="password"
-              autoComplete="current-password"
-              required
-              readOnly={login.isPending}
-              invalid={missing.password || rejected}
-              aria-describedby="login-message"
-              className="md:!h-11"
-            />
-          </div>
-          <Button type="submit" variant="primary" busy={login.isPending} className="w-full md:!min-h-11">Entrar</Button>
+    <Door title="Entre a su cuenta" leaving={busy}>
+        <form
+          ref={form}
+          className="grid gap-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
+          }}
+        >
+          <Field label="Usuario" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={user} onChange={(event) => setUser(event.target.value)} />
+          <Field
+            label="Contraseña"
+            name="password"
+            type={shown ? 'text' : 'password'}
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            after={<IconButton icon={shown ? EyeSlashIcon : EyeIcon} label={shown ? 'Ocultar la contraseña' : 'Mostrar la contraseña'} onClick={() => setShown(!shown)} />}
+          />
+          {error && (
+            <Notice tone="danger" icon={WarningCircleIcon}>
+              {error}
+            </Notice>
+          )}
+          <Button type="submit" look="primary" busy={busy}>
+            {busy ? 'Entrando…' : 'Entrar'}
+          </Button>
         </form>
-      </div>
-    </main>
+    </Door>
   );
 }

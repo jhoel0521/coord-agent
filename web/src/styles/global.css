@@ -1,0 +1,258 @@
+@import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
+@import 'tailwindcss';
+@import './tokens.css';
+
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-border: var(--border);
+  --color-hairline: var(--hairline);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-action: var(--action);
+  --color-action-soft: var(--action-soft);
+  --color-on-action: var(--on-action);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-shell: var(--shell);
+  --color-shell-raised: var(--shell-raised);
+  --color-shell-text: var(--shell-text);
+  --color-shell-muted: var(--shell-muted);
+  --color-shell-action: var(--shell-action);
+  --color-shell-on-action: var(--shell-on-action);
+
+  --font-sans: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --text-*: initial;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.25rem;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-title: 1.1875rem;
+  --text-title--line-height: 1.5rem;
+  --text-display: 1.625rem;
+  --text-display--line-height: 2rem;
+
+  --radius-*: initial;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 1rem;
+  --radius-full: 999px;
+
+  --shadow-*: initial;
+  --shadow-float: var(--shadow-float);
+
+  --breakpoint-*: initial;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+  --breakpoint-xl: 80rem;
+
+  --spacing-control: var(--control);
+  --spacing-menu: var(--menu);
+  --spacing-rail: var(--rail);
+  --ease-out: var(--out);
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 1.5;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    accent-color: var(--action);
+  }
+
+  /* Un renglón largo se corta dentro de su columna; no la ensancha. */
+  :where(.grid) > * {
+    min-width: 0;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  button,
+  summary,
+  label:has(input),
+  select {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  button {
+    touch-action: manipulation;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  main:focus,
+  h1:focus {
+    outline: none;
+  }
+
+  ::selection {
+    background: var(--action);
+    color: var(--on-action);
+  }
+
+  ::placeholder {
+    color: var(--text-muted);
+    opacity: 1;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  /* Un texto de agente puede traer una palabra larguísima. */
+  p,
+  h1,
+  h2,
+  h3,
+  dd,
+  li {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* La altura la fija lib/viewport.ts: así el teclado achica la pantalla en vez de taparla. */
+.app {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--vv-top, 0px);
+  height: var(--vv-height, 100dvh);
+}
+
+/* Al escribir, también se ve el botón de abajo. */
+.scroller :is(textarea, input) {
+  scroll-margin-block: 5rem;
+}
+
+.app[data-keyboard] .bottom-menu,
+.app[data-keyboard] .hide-with-keyboard {
+  display: none;
+}
+
+/* Contestando una pregunta dentro del chat, la caja de mensajes le deja el lugar. */
+.app[data-keyboard] .chat:has(.question :focus) .composer {
+  display: none;
+}
+
+@utility scroller {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+
+@utility safe-x {
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+
+@utility safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+@utility safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes depart {
+  from {
+    transform: translateX(-10px);
+    color: var(--action);
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.appear {
+  animation: appear var(--base) var(--out);
+}
+
+/* La respuesta sale: la flecha avanza y se apaga. */
+.depart {
+  animation: depart 420ms var(--out);
+}
+
+/* La entrada: cada hilera toma su lugar, y al entrar la encendida sale adelante. */
+@keyframes join {
+  from {
+    opacity: 0;
+    transform: translateX(-48px);
+  }
+}
+
+.join {
+  animation: join 520ms var(--out) backwards;
+  transition: transform 520ms var(--out);
+}
+
+.lead {
+  transform: translateX(44px);
+}
+
+.app[data-keyboard] .door {
+  display: none;
+}
+
+.breathe {
+  animation: breathe 1.4s ease-in-out infinite;
+}
+
+dialog {
+  color: inherit;
+}
+
+dialog::backdrop {
+  background: rgb(8 12 22 / 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}

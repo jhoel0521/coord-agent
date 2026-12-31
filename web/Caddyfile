@@ -32,6 +32,14 @@
 		file_server
 	}
 
+	# Las direcciones de la web. Todas abren la misma página, que muestra el lugar pedido.
+	@lugares path_regexp ^/(chats|tablero|pcs|buscar|ajustes|entrar|activar|chats/[0-9]+|pcs/[0-9]+)/?$
+	handle @lugares {
+		header Cache-Control no-cache
+		rewrite * /index.html
+		file_server
+	}
+
 	handle {
 		header Cache-Control no-cache
 		try_files {path} {path}/index.html {path}.html

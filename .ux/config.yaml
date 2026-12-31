@@ -1,0 +1,36 @@
+# Configuración de ux-kit — https://github.com/jhoel0521/ux-kit
+# Los hechos (apps, stack, tema) los actualiza ux-init. Las decisiones las confirma la persona.
+version: 1
+
+project:
+  name: "coord-agent"
+  type: "existing"
+  language: "es"
+
+platforms: [web]
+input: both              # PC con mouse y teclado, y celular con el dedo
+density: comfortable     # 40 px con mouse, 48 px al tacto (decisión del 2026-12-31)
+
+apps:
+  - name: web
+    path: web
+    stack: astro + react + tailwind-v4
+    platforms: [web]
+    theme: web/src/styles/tokens.css
+    users: [persona-que-dirige]
+
+accessibility:
+  standard: wcag-2.2
+  level: AA
+
+severity: {}
+
+check:
+  after_change: true
+  base_ref: HEAD
+  include: []
+  exclude: ["**/*.test.*", "**/*.spec.*", "**/generated/**"]
+
+exceptions: []
+
+integrations: {}
