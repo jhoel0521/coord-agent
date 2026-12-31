@@ -9,8 +9,9 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::config::coord::Coord;
+use crate::coord::presencia::Presencia;
 use crate::coord::push::{Outcome, PushError, Vapid};
-use crate::coord::settings;
+use crate::coord::{events, settings, stations};
 use crate::models::{Card, Decision, Host, Lease, PushSubscription, Station};
 
 const DECISIONS: &str = "/?tab=decisiones";
@@ -23,8 +24,22 @@ const PER_DEVICE: Duration = Duration::from_secs(2);
 pub struct Message {
     pub title: String,
     pub body: String,
+    /// La dirección de la web anterior.
     pub url: String,
     pub tag: String,
+    /// La dirección del chat en ese punto; `/` si reúne varios.
+    pub path: String,
+}
+
+impl Message {
+    fn at(mut self, station_id: i64, event_id: Option<i64>) -> Self {
+        self.path = match event_id {
+            Some(event_id) => format!("/chats/{station_id}?en={event_id}"),
+            None => format!("/chats/{station_id}"),
+        };
+
+        self
+    }
 }
 
 type Falso = Box<dyn Fn(&PushSubscription, &str, Duration) -> laravel::Result<u16> + Send + Sync>;
@@ -85,8 +100,15 @@ impl PushGateway {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Decision,
+    Card,
+    Message,
+}
+
 enum Event {
-    News { decision: bool, message: Message },
+    News { kind: Kind, message: Message },
     Back,
 }
 
@@ -97,13 +119,14 @@ pub async fn decision_created(decision: &Decision) -> laravel::Result<()> {
     let station = Station::find_or_fail(decision.station_id).await?;
 
     add(Event::News {
-        decision: true,
+        kind: Kind::Decision,
         message: message(
             format!("Decisión pendiente · {}", station.project),
             &decision.question,
             DECISIONS,
             format!("decision-{}", decision.id),
-        ),
+        )
+        .at(station.id, decision.event_id),
     })
     .await
 }
@@ -112,23 +135,24 @@ pub async fn important_card(card: &Card) -> laravel::Result<()> {
     let station = Station::find_or_fail(card.station_id).await?;
 
     add(Event::News {
-        decision: false,
+        kind: Kind::Card,
         message: message(
             format!("Aviso importante · {}", station.project),
             &card.title,
             BOARD,
             format!("card-{}", card.id),
-        ),
+        )
+        .at(station.id, card.event_id),
     })
     .await
 }
 
-pub async fn test_killed(lease: &Lease) -> laravel::Result<()> {
+pub async fn test_killed(lease: &Lease, event_id: i64) -> laravel::Result<()> {
     let station = Station::find_or_fail(lease.station_id).await?;
     let host = Host::find_or_fail(lease.host_id).await?;
 
     add(Event::News {
-        decision: false,
+        kind: Kind::Card,
         message: message(
             format!("Prueba cortada · {}", station.project),
             format!(
@@ -137,7 +161,27 @@ pub async fn test_killed(lease: &Lease) -> laravel::Result<()> {
             ),
             BOARD,
             format!("kill-{}", lease.id),
-        ),
+        )
+        .at(station.id, Some(event_id)),
+    })
+    .await
+}
+
+/// Un agente le escribió a la persona. Si ella tiene ese chat a la vista, ya lo está leyendo.
+pub async fn agent_message(station: &Station, event_id: i64, text: &str) -> laravel::Result<()> {
+    if laravel::resolve::<Presencia>().await?.chats.active(station.id) {
+        return Ok(());
+    }
+
+    add(Event::News {
+        kind: Kind::Message,
+        message: message(
+            format!("{} · {}", station.section, station.project),
+            text,
+            BOARD,
+            format!("chat-{}", station.id),
+        )
+        .at(station.id, Some(event_id)),
     })
     .await
 }
@@ -190,7 +234,7 @@ async fn flush(events: Vec<Event>) -> laravel::Result<()> {
     for event in events {
         match event {
             Event::Back => back = true,
-            Event::News { decision, message } => news.push((decision, message)),
+            Event::News { kind, message } => news.push((kind, message)),
         }
     }
     if let Some(message) = compose(news, back).await? {
@@ -201,7 +245,7 @@ async fn flush(events: Vec<Event>) -> laravel::Result<()> {
 }
 
 /// El aviso que corresponde, o `None` si ahora no hay que mandar nada.
-async fn compose(mut news: Vec<(bool, Message)>, back: bool) -> laravel::Result<Option<Message>> {
+async fn compose(mut news: Vec<(Kind, Message)>, back: bool) -> laravel::Result<Option<Message>> {
     // Al volver sale el resumen una sola vez: solo lo manda quien logra bajar la marca.
     if back && settings::take_digest_due().await? {
         return summary(&[]).await;
@@ -223,12 +267,13 @@ async fn compose(mut news: Vec<(bool, Message)>, back: bool) -> laravel::Result<
 }
 
 /// Un solo aviso que dice cuántas cosas esperan. Con `news`, el ejemplo sale de lo recién llegado.
-async fn summary(news: &[(bool, Message)]) -> laravel::Result<Option<Message>> {
+async fn summary(news: &[(Kind, Message)]) -> laravel::Result<Option<Message>> {
     // Una pregunta cerrada sin respuesta tiene applied_at: ya no espera a nadie.
     let pending = Decision::query()
         .with(Decision::station)
         .filter(Decision::answer.is_null())
         .filter(Decision::applied_at.is_null())
+        .filter(Decision::station_id.is_in(stations::active_ids()))
         .order_by(Decision::urgent.desc())
         .order_by(Decision::id)
         .get()
@@ -237,11 +282,16 @@ async fn summary(news: &[(bool, Message)]) -> laravel::Result<Option<Message>> {
         .with(Card::station)
         .filter(Card::important.eq(true))
         .filter(Card::read_at.is_null())
+        .filter(Card::station_id.is_in(stations::active_ids()))
         .order_by(Card::id)
         .get()
         .await?;
-    let first = news.iter().find(|(decision, _)| *decision).or_else(|| news.first());
-    let decisions = if first.is_none_or(|(decision, _)| *decision) {
+    let messages = unread_messages().await?;
+    let first = news
+        .iter()
+        .find(|(kind, _)| *kind == Kind::Decision)
+        .or_else(|| news.first());
+    let decisions = if first.is_none_or(|(kind, _)| *kind == Kind::Decision) {
         pending.len()
     } else {
         0
@@ -258,6 +308,11 @@ async fn summary(news: &[(bool, Message)]) -> laravel::Result<Option<Message>> {
         1 => parts.push("1 aviso importante sin leer".to_owned()),
         n => parts.push(format!("{n} avisos importantes sin leer")),
     }
+    match messages.iter().map(|(_, _, total)| total).sum::<i64>() {
+        0 => {}
+        1 => parts.push("1 mensaje sin leer".to_owned()),
+        n => parts.push(format!("{n} mensajes sin leer")),
+    }
     if parts.is_empty() {
         return Ok(first.map(|(_, message)| message.clone()));
     }
@@ -272,12 +327,33 @@ async fn summary(news: &[(bool, Message)]) -> laravel::Result<Option<Message>> {
         format!("{}: {}", decision.station.project, decision.question)
     } else if let Some(card) = cards.first() {
         format!("{}: {}", card.station.project, card.title)
+    } else if let Some((project, text, _)) = messages.first() {
+        format!("{project}: {text}")
     } else {
         String::new()
     };
     let url = if decisions > 0 { DECISIONS } else { BOARD };
 
-    Ok(Some(message(parts.join(" y "), example, url, "coord-resumen")))
+    let last = parts.pop().unwrap_or_default();
+    let title = if parts.is_empty() {
+        last
+    } else {
+        format!("{} y {last}", parts.join(", "))
+    };
+
+    Ok(Some(message(title, example, url, "coord-resumen")))
+}
+
+/// De cada chat que la persona no tiene a la vista: proyecto, primer mensaje sin leer y cuántos son.
+async fn unread_messages() -> laravel::Result<Vec<(String, String, i64)>> {
+    let presencia = laravel::resolve::<Presencia>().await?;
+
+    Ok(events::unread_by_chat()
+        .await?
+        .into_iter()
+        .filter(|chat| !presencia.chats.active(chat.station_id))
+        .map(|chat| (chat.project, chat.text.unwrap_or_default(), chat.total))
+        .collect())
 }
 
 /// Manda el aviso y borra los dispositivos que ya no existen. Devuelve el último código (0 sin respuesta).
@@ -323,6 +399,7 @@ pub fn message(
         body: clip(body.into()),
         url: url.into(),
         tag: tag.into(),
+        path: "/".into(),
     }
 }
 

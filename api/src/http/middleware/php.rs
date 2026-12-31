@@ -78,7 +78,9 @@ fn bad_id(path: &str) -> bool {
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     let id = match parts[..] {
         ["api", "v1", "decisions", id, "applied"] | ["api", "v1", "leases", id, "beat" | "end" | "next"] => id,
+        ["api", "v1", "tasks", id, "decline"] => id,
         ["api", "ui", "decisions", id, "answer"] | ["api", "ui", "leases", id, "next"] => id,
+        ["api", "ui", "chats", id, "events" | "messages" | "read"] => id,
         [
             "api",
             "ui",

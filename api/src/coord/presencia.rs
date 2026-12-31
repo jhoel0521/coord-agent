@@ -10,6 +10,8 @@ pub struct Presencia {
     pub hosts: Senales,
     /// Los puestos que esperan una respuesta con `coord wait`.
     pub stations: Senales,
+    /// Los chats que la persona tiene a la vista.
+    pub chats: Senales,
 }
 
 impl Default for Presencia {
@@ -17,6 +19,7 @@ impl Default for Presencia {
         Self {
             hosts: Senales::new(30),
             stations: Senales::new(15),
+            chats: Senales::new(15),
         }
     }
 }

@@ -9,6 +9,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::coord::aviso::{abortar_si, aviso};
+use crate::coord::events::{self, Inbox};
 use crate::coord::reglas::PhpBool;
 use crate::coord::stations::{self, Answer, HostSample, MAX_STATIONS, Schedule, Who};
 use crate::coord::{fecha, leases, solo};
@@ -45,6 +46,7 @@ struct Started {
     #[serde(flatten)]
     schedule: Schedule,
     answers: Vec<Answer>,
+    inbox: Vec<Inbox>,
 }
 
 pub async fn start(Extension(agent): Extension<Agent>, mut request: Request) -> laravel::Result<Response> {
@@ -67,10 +69,12 @@ async fn take(credential: &Credential, data: &Start) -> laravel::Result<Response
         .first()
         .await?;
     let same = existing.as_ref().is_some_and(|s| s.session == who.session);
+    // Uno archivado no lo ocupa nadie, pero al volver cuenta otra vez en el tope.
+    let archived = existing.as_ref().is_some_and(|s| s.archived_at.is_some());
 
     // El servidor no juzga si la otra sesión sigue viva: eso lo decide coord en la PC.
     match &existing {
-        Some(station) if !same && !data.take => {
+        Some(station) if !same && !archived && !data.take => {
             let body = json!({
                 "message": "Otra sesión ocupa este puesto. Elija otra sección.",
                 "occupant": solo(station, &["session", "tool", "seen_at"]),
@@ -78,9 +82,11 @@ async fn take(credential: &Credential, data: &Start) -> laravel::Result<Response
 
             return Ok((StatusCode::CONFLICT, Json(body)).into_response());
         }
-        None => abortar_si(
+        Some(_) if !archived => {}
+        _ => abortar_si(
             Station::query()
                 .filter(Station::host_id.eq(credential.host_id))
+                .filter(Station::archived_at.is_null())
                 .count()
                 .await?
                 >= MAX_STATIONS,
@@ -89,7 +95,6 @@ async fn take(credential: &Credential, data: &Start) -> laravel::Result<Response
                 "Esta PC ya tiene {MAX_STATIONS} puestos. Retome una sección que ya exista o pida a la persona que quite en el tablero las que no se usan."
             ),
         )?,
-        Some(_) => {}
     }
 
     let goal = data.goal.clone().or_else(|| existing.as_ref().map(|s| s.goal.clone()));
@@ -126,6 +131,7 @@ async fn take(credential: &Credential, data: &Start) -> laravel::Result<Response
                 branch: branch,
                 session: who.session.clone(),
                 seen_at: fecha::ahora(),
+                archived_at: None,
             })
             .await?;
             station.id
@@ -174,6 +180,7 @@ async fn take(credential: &Credential, data: &Start) -> laravel::Result<Response
         ),
         schedule: stations::schedule(fecha::ahora()).await?,
         answers: stations::answers(&station).await?,
+        inbox: events::inbox(station.id).await?,
     };
 
     Ok(Json(body).into_response())
@@ -275,9 +282,11 @@ pub async fn status(Extension(agent): Extension<Agent>, _request: Request) -> la
 async fn neighbours(host_id: i64) -> laravel::Result<Vec<Neighbour>> {
     let projects = db::table("stations")
         .select(["project"])
-        .filter(col("host_id").eq(host_id));
+        .filter(col("host_id").eq(host_id))
+        .filter(col("archived_at").is_null());
     let stations = Station::query()
         .filter(Station::host_id.eq(host_id) | (Station::project.is_in(projects) & Station::status.ne("done")))
+        .filter(Station::archived_at.is_null())
         .order_by(Station::project)
         .order_by(Station::section)
         .order_by(Station::id)

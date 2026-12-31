@@ -1,5 +1,5 @@
 //! Lo que comparten los manejadores de puestos, decisiones y tablero.
-use laravel::db::{self, Builder, Json, col};
+use laravel::db::{self, Builder, Json, col, values};
 use laravel::model::{create, update};
 use laravel::time::ToSpan;
 use laravel::time::civil::DateTime;
@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::coord::aviso::{abortar_si, aviso};
 use crate::coord::reglas::PhpBool;
-use crate::coord::{fecha, leases, settings};
+use crate::coord::{events, fecha, leases, settings};
 use crate::models::{Card, Credential, Decision, Host, Opcion, Station};
 
 // Topes por PC: sin ellos, una sola puede dejar el tablero sin abrir.
@@ -153,6 +153,7 @@ pub async fn find(credential: &Credential, who: &Who) -> laravel::Result<Station
         .filter(Station::host_id.eq(credential.host_id))
         .filter(Station::root.eq(&who.root))
         .filter(Station::section.eq(&who.section))
+        .filter(Station::archived_at.is_null())
         .first()
         .await?;
     let Some(station) = station else {
@@ -178,12 +179,21 @@ pub async fn update_host(host: &mut Host, sample: &HostSample) -> laravel::Resul
     Ok(())
 }
 
-/// Las preguntas que el tablero muestra: una aplicada se ve 24 horas.
-pub fn visible_decisions() -> Builder<Decision> {
-    Decision::query().filter(Decision::applied_at.is_null() | Decision::applied_at.gt(fecha::ahora() - 1.day()))
+/// Los ids de los puestos sin archivar, para usar como subconsulta.
+pub fn active_ids() -> Builder {
+    db::table("stations")
+        .select(["id"])
+        .filter(col("archived_at").is_null())
 }
 
-/// Los ids de los puestos de una PC, para usar como subconsulta.
+/// Las preguntas que el tablero muestra: una aplicada se ve 24 horas; las de un archivado, no.
+pub fn visible_decisions() -> Builder<Decision> {
+    Decision::query()
+        .filter(Decision::applied_at.is_null() | Decision::applied_at.gt(fecha::ahora() - 1.day()))
+        .filter(Decision::station_id.is_in(active_ids()))
+}
+
+/// Los ids de todos los puestos de una PC, para usar como subconsulta.
 fn stations_of(host_id: i64) -> Builder {
     db::table("stations").select(["id"]).filter(col("host_id").eq(host_id))
 }
@@ -192,6 +202,7 @@ fn stations_of(host_id: i64) -> Builder {
 pub async fn trim_dropped(host_id: i64) -> laravel::Result<()> {
     let ids: Vec<i64> = Card::query()
         .filter(Card::dropped.eq(true))
+        .filter(Card::assigned.eq(false))
         .filter(Card::read_at.is_null())
         .filter(Card::station_id.is_in(stations_of(host_id)))
         .order_by(Card::id.desc())
@@ -233,14 +244,24 @@ pub async fn revoke(credential: Credential) -> laravel::Result<()> {
     remove_host_if_unused(&host).await
 }
 
-/// Una PC sin credenciales ni puestos sale del tablero.
+/// Una PC sin credenciales ni puestos en uso sale del tablero. Si tiene chats archivados solo se
+/// oculta: borrarla se llevaría su historial.
 pub async fn remove_host_if_unused(host: &Host) -> laravel::Result<()> {
-    if !Credential::query()
+    let stations = || Station::query().filter(Station::host_id.eq(host.id));
+    if Credential::query()
         .filter(Credential::host_id.eq(host.id))
         .exists()
         .await?
-        && !Station::query().filter(Station::host_id.eq(host.id)).exists().await?
+        || stations().filter(Station::archived_at.is_null()).exists().await?
     {
+        return Ok(());
+    }
+    if stations().exists().await? {
+        db::table("hosts")
+            .filter(col("id").eq(host.id))
+            .update(values! { hidden_at: fecha::ahora() })
+            .await?;
+    } else {
         Host::query().filter(Host::id.eq(host.id)).delete().await?;
     }
 
@@ -342,14 +363,14 @@ pub async fn ask(station: &Station, input: &DecisionInput) -> laravel::Result<(D
         return Err(aviso(
             422,
             format!(
-                "Esta PC ya tiene {MAX_DECISIONS} preguntas en el tablero. No mande preguntas nuevas: pida a la persona que responda las pendientes y toque «Leído» en las ya aplicadas."
+                "Esta PC ya tiene {MAX_DECISIONS} preguntas en el tablero. No mande preguntas nuevas: pida a la persona que responda las pendientes. Las ya aplicadas salen solas en un día."
             ),
         ));
     }
     if let Some(id) = old_id {
         Decision::query().filter(Decision::id.eq(id)).delete().await?;
     }
-    let decision = create!(Decision {
+    let mut decision = create!(Decision {
         station_id: station.id,
         key: input.key.clone(),
         question: input.question.clone(),
@@ -360,6 +381,7 @@ pub async fn ask(station: &Station, input: &DecisionInput) -> laravel::Result<(D
         multiple: multiple,
     })
     .await?;
+    events::question(&mut decision).await?;
 
     Ok((decision, true))
 }

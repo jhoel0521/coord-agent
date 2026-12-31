@@ -7,8 +7,9 @@ use laravel::time::ToSpan;
 use serde_json::json;
 
 use crate::coord::aviso::{abortar_si, aviso};
+use crate::coord::events::{self, New};
 use crate::coord::{fecha, solo};
-use crate::models::Decision;
+use crate::models::{Decision, Station};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -30,6 +31,12 @@ pub async fn answer(Params(id): Params<i64>, request: Request) -> laravel::Resul
             "El agente ya aplicó esta respuesta y no se puede cambiar.",
         )?;
 
+        abortar_si(
+            Station::find_or_fail(decision.station_id).await?.archived_at.is_some(),
+            409,
+            "Ese agente está archivado y ya no recibe respuestas.",
+        )?;
+
         // La misma respuesta repetida conserva su hora, así el agente no la ve como un cambio.
         if decision.answer.as_deref() != Some(answer.as_str()) {
             update!(decision {
@@ -37,6 +44,15 @@ pub async fn answer(Params(id): Params<i64>, request: Request) -> laravel::Resul
                 answered_at: fecha::ahora_us()
             })
             .await?;
+            let new = New {
+                kind: "answer",
+                author: "person",
+                text: Some(answer.clone()),
+                data: Some(json!({ "decision_id": decision.id })),
+                reply_to: decision.event_id,
+                ..New::default()
+            };
+            events::add(decision.station_id, new).await?;
         }
 
         Ok(Json(solo(&decision, &["id", "answer", "answered_at"])).into_response())

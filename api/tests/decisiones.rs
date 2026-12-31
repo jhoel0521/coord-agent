@@ -583,7 +583,7 @@ async fn cuantas_siguen_sin_aplicar(app: Application) -> laravel::Result<()> {
     agente(&app, "answers", "tok", json!({ "who": quien(WHO, "s1") }))
         .await
         .assert_ok()
-        .assert_exact_json(json!({ "answers": [], "pending": 0 }));
+        .assert_exact_json(json!({ "answers": [], "pending": 0, "inbox": [] }));
 
     let mut ids = Vec::new();
     for key in ["sin-responder", "respondida", "aplicada", "cerrada"] {
@@ -617,7 +617,7 @@ async fn cuantas_siguen_sin_aplicar(app: Application) -> laravel::Result<()> {
     // Otro puesto no recibe nada, y con la sesión de otro no se escucha.
     escuchar(&app, quien(OTRO, "s2"), json!(true))
         .await
-        .assert_exact_json(json!({ "answers": [], "pending": 0 }));
+        .assert_exact_json(json!({ "answers": [], "pending": 0, "inbox": [] }));
     escuchar(&app, quien(WHO, "s2"), json!(true)).await.assert_status(409);
     escuchar(&app, quien("no-hay", "s1"), json!(true))
         .await

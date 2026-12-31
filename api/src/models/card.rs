@@ -26,6 +26,13 @@ pub struct Card {
     pub dropped: bool,
     #[serde(serialize_with = "fecha::ser_opt")]
     pub read_at: Option<DateTime>,
+    /// Lo último que hizo el agente con ella, en `events`.
+    pub event_id: Option<i64>,
+    /// La tarea de la persona de la que salió, en `events`.
+    pub task_event_id: Option<i64>,
+    /// La asignó la persona y el agente todavía no la tomó.
+    #[default]
+    pub assigned: bool,
     #[serde(serialize_with = "fecha::ser_marca")]
     pub created_at: Option<Timestamp>,
     #[serde(serialize_with = "fecha::ser_marca")]

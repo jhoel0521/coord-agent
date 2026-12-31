@@ -19,6 +19,21 @@ if [ ! -e /data/.rust ]; then
     : > /data/.rust
 fi
 
+# Lo mismo antes de que la 0.4.0 agregue el historial de los chats. No se reemplaza nunca.
+if [ ! -e /data/.chats ]; then
+    if [ -s "$DB_DATABASE" ]; then
+        rm -rf /data/antes-de-los-chats.tmp
+        mkdir /data/antes-de-los-chats.tmp
+        for archivo in "$DB_DATABASE" "$DB_DATABASE-wal"; do
+            [ ! -f "$archivo" ] || cp -p "$archivo" /data/antes-de-los-chats.tmp/
+        done
+        rm -rf /data/antes-de-los-chats
+        mv /data/antes-de-los-chats.tmp /data/antes-de-los-chats
+        echo "coord: copia de la base en /data/antes-de-los-chats"
+    fi
+    : > /data/.chats
+fi
+
 # Con cada programa nuevo, y antes de que cambie las tablas, queda una copia. Se guarda solo la última.
 programa="$(sha256sum "$(command -v coord-api)" | cut -c1-16)"
 if [ "$(cat /data/.programa 2>/dev/null || true)" != "$programa" ]; then

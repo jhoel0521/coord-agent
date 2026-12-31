@@ -154,7 +154,7 @@ async fn una_decision_nombra_el_proyecto_y_la_pregunta(app: Application) {
         world.sent(),
         [json!({
             "title": "Decisión pendiente · demo-app", "body": "¿Pregunta 1?", "url": "/?tab=decisiones",
-            "tag": format!("decision-{id}"), "to": "https://tablero.example/push/1",
+            "tag": format!("decision-{id}"), "path": "/chats/1", "to": "https://tablero.example/push/1",
         })]
     );
 }

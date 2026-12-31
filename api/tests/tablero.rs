@@ -249,12 +249,12 @@ async fn datos_del_tablero(app: Application) -> laravel::Result<()> {
         r#""settings":{"project_order":[]},"#.to_string(),
         format!(r#""stations":[{{"id":{s},"host_id":{h},"project":"demo-app","root":"/demo-app","section":"api","tool":"claude-code","#),
         r#""provider":null,"model":null,"profile":null,"branch":null,"goal":"MVP","status":"working","note":null,"#.to_string(),
-        format!(r#""done":12,"total":30,"reported_at":{fecha},"late":false,"listening":false}}],"#),
+        format!(r#""done":12,"total":30,"reported_at":{fecha},"late":false,"listening":false,"unread":0,"last_event":null}}],"#),
         format!(r#""cards":[{{"id":{},"station_id":{s},"col":"doing","important":true,"title":"Título/ñ","summary":null,"#, card.id),
-        format!(r#""section":null,"eta":null,"ref":"https://example.com/1","read_at":null,"updated_at":{fecha}}}],"#),
+        format!(r#""section":null,"eta":null,"ref":"https://example.com/1","read_at":null,"updated_at":{fecha},"event_id":null,"assigned":false,"killed":false}}],"#),
         format!(r#""decisions":[{{"id":{},"station_id":{s},"question":"¿Sí?","context":null,"example":null,"#, decision.id),
         r#""options":[{"label":"Sí","detail":null,"recommended":true}],"urgent":false,"multiple":false,"answer":"Sí","#.to_string(),
-        format!(r#""answered_at":"2026-12-23T19:05:00.000001Z","result":null,"applied_at":null,"created_at":{fecha}}}],"#),
+        format!(r#""answered_at":"2026-12-23T19:05:00.000001Z","result":null,"applied_at":null,"created_at":{fecha},"event_id":null}}],"messages":[],"#),
         format!(r#""hosts":[{{"id":{h},"name":"PC-1","os":"linux","ram_total_mb":64000,"ram_free_mb":60000,"cpu_threads":32,"#),
         format!(r#""cpu_pct":5,"temp_c":40.5,"margin_mb":3072,"max_temp":85,"seen_at":{fecha},"#),
         format!(r#""credentials":[{{"id":{},"tool":"claude-code","last_used_at":{fecha}}},"#, uno.id),
@@ -278,7 +278,7 @@ async fn tablero_vacio_y_con_clave_de_avisos(app: Application) -> laravel::Resul
     let _ = std::fs::remove_file(ruta);
     let vacio = tablero(&app).await?;
     assert_eq!((&vacio["updated_at"], &vacio["push_key"]), (&Value::Null, &Value::Null));
-    for lista in ["stations", "cards", "decisions", "hosts", "leases"] {
+    for lista in ["stations", "cards", "decisions", "messages", "hosts", "leases"] {
         assert_eq!(vacio[lista], json!([]));
     }
 
@@ -563,7 +563,7 @@ async fn revocar_libera_las_reservas_y_conserva_los_puestos(app: Application) ->
 }
 
 #[laravel::test]
-async fn quitar_el_ultimo_puesto_de_una_pc_sin_credenciales_la_borra(app: Application) -> laravel::Result<()> {
+async fn quitar_el_ultimo_puesto_de_una_pc_sin_credenciales_la_oculta(app: Application) -> laravel::Result<()> {
     let host = create!(Host {
         machine_id: "m-9",
         name: "PC-9"
@@ -581,7 +581,19 @@ async fn quitar_el_ultimo_puesto_de_una_pc_sin_credenciales_la_borra(app: Applic
     assert_eq!(contar("hosts").await?, 1);
     quitar(a).await.assert_not_found();
     quitar(b).await.assert_ok();
-    assert_eq!(contar("hosts").await?, 0);
+    // Queda en la base, porque sus chats se conservan, pero no en el tablero.
+    assert_eq!((contar("hosts").await?, contar("stations").await?), (1, 2));
+    let tablero = tablero(&app).await?;
+    assert_eq!((&tablero["hosts"], &tablero["stations"]), (&json!([]), &json!([])));
+    app.get(format!("/api/ui/hosts/{}", host.id))
+        .with_session(entrada.clone())
+        .await
+        .assert_not_found();
+    app.patch(format!("/api/ui/hosts/{}", host.id))
+        .with_session(entrada)
+        .json(json!({ "margin_mb": 1000 }))
+        .await
+        .assert_not_found();
 
     Ok(())
 }
@@ -652,6 +664,23 @@ async fn tope_de_puestos_por_pc(app: Application) -> laravel::Result<()> {
         .await
         .assert_successful();
     assert_eq!(contar("stations").await?, 100);
+
+    // Uno archivado deja su lugar, y para volver también tiene que haber cupo.
+    let archivado = Station::query()
+        .filter(Station::section.eq("s1"))
+        .first()
+        .await?
+        .expect("el puesto");
+    app.delete(format!("/api/ui/stations/{}", archivado.id))
+        .with_session(sesion().await?)
+        .await
+        .assert_ok();
+    agente(&app, "start", "tok", inicio("uno-mas", muestra()))
+        .await
+        .assert_successful();
+    agente(&app, "start", "tok", inicio("s1", muestra()))
+        .await
+        .assert_status(422);
 
     Ok(())
 }

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::config::coord::Coord;
 use crate::coord::aviso::{abortar_si, aviso};
+use crate::coord::events::{self, New};
 use crate::coord::stations::{self, Who};
 use crate::coord::{fecha, leases, notifier};
 use crate::http::handlers::agent::decision::ConQuien;
@@ -321,6 +322,21 @@ pub async fn end(
 
         if killed {
             let key = format!("kill-{}", lease.id);
+            let summary = format!(
+                "«{}» había reservado {} GB y llegó a usar {} GB. La PC se quedó casi sin RAM. Revise cuánta RAM pide esa prueba.",
+                lease.label,
+                leases::gb(lease.ram_mb),
+                leases::gb(peak),
+            );
+            let new = New {
+                kind: "test_killed",
+                author: "system",
+                title: Some(lease.label.clone()),
+                text: Some(summary.clone()),
+                data: Some(json!({ "lease_id": lease.id, "host": host.name })),
+                ..New::default()
+            };
+            let event = events::add(lease.station_id, new).await?;
             Card::update_or_create(
                 Card::station_id.eq(lease.station_id) & Card::key.eq(key),
                 create!(Card {
@@ -329,12 +345,8 @@ pub async fn end(
                     // No viene de un reporte: cuenta en el tope de las que ya no se reportan.
                     dropped: true,
                     title: "Se cortó una prueba por falta de RAM",
-                    summary: Some(format!(
-                        "«{}» había reservado {} GB y llegó a usar {} GB. La PC se quedó casi sin RAM. Revise cuánta RAM pide esa prueba.",
-                        lease.label,
-                        leases::gb(lease.ram_mb),
-                        leases::gb(peak),
-                    )),
+                    summary: Some(summary),
+                    event_id: Some(event),
                     ..
                 }),
             )
@@ -345,7 +357,7 @@ pub async fn end(
                 low_reads: 0,
             })
             .await?;
-            notifier::test_killed(&lease).await?;
+            notifier::test_killed(&lease, event).await?;
         }
 
         leases::advance(&host).await?;

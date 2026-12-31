@@ -56,7 +56,7 @@ fn hecho() -> Response {
 
 /// El detalle de una PC. Pedirlo le avisa al monitor que alguien mira.
 pub async fn show(presencia: Inject<Presencia>, Params(id): Params<i64>) -> laravel::Result<Response> {
-    let host = Host::find_or_fail(id).await?;
+    let host = Host::query().filter(Host::hidden_at.is_null()).find_or_fail(id).await?;
     presencia.hosts.mark(host.id);
     let monitor = Credential::query()
         .filter(Credential::host_id.eq(host.id))
@@ -88,7 +88,7 @@ pub async fn show(presencia: Inject<Presencia>, Params(id): Params<i64>) -> lara
 pub async fn update(Params(id): Params<i64>, request: Request) -> laravel::Result<Response> {
     // Como en PHP, primero se valida (422) y después se busca la PC (404).
     let limites = request.validate::<Limites>().await?;
-    let mut host = Host::find_or_fail(id).await?;
+    let mut host = Host::query().filter(Host::hidden_at.is_null()).find_or_fail(id).await?;
     update!(host { ..limites }).await?;
 
     Ok(hecho())
@@ -100,12 +100,19 @@ pub async fn destroy_credential(Params(id): Params<i64>) -> laravel::Result<Resp
     Ok(hecho())
 }
 
+/// Lo saca del tablero y conserva su chat.
 pub async fn destroy_station(Params(id): Params<i64>) -> laravel::Result<Response> {
     db::transaction(async |_| {
-        let station = Station::find_or_fail(id).await?;
+        let mut station = Station::query()
+            .filter(Station::archived_at.is_null())
+            .find_or_fail(id)
+            .await?;
         let host = Host::find_or_fail(station.host_id).await?;
         leases::release_station(&station).await?;
-        station.delete().await?;
+        update!(station {
+            archived_at: fecha::ahora()
+        })
+        .await?;
         stations::remove_host_if_unused(&host).await
     })
     .await?;

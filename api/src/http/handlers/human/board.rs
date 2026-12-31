@@ -1,6 +1,8 @@
 //! El tablero. La web lo pide cada 5 s. Cada estructura enumera lo que PHP selecciona, en su orden, y
 //! solo se lee eso: `machine_id`, `session`, `key` y `token_hash` no salen de la base. El JSON se manda
 //! por partes: con una PC en sus topes, armarlo entero junto a sus filas no entra en el contenedor.
+use std::collections::HashMap;
+
 use laravel::container::Inject;
 use laravel::db::{self, FromRow, col};
 use laravel::http::{Sender, Streamed};
@@ -10,6 +12,7 @@ use serde::Serialize;
 
 use crate::config::coord::Coord;
 use crate::coord::clock::Mode;
+use crate::coord::events::{self, Last};
 use crate::coord::leases::{Durations, Timing, advanced_by};
 use crate::coord::presencia::Presencia;
 use crate::coord::{fecha, settings, stations};
@@ -40,6 +43,8 @@ struct StationView {
     late: bool,
     /// Si recibe las respuestas al momento.
     listening: bool,
+    unread: i64,
+    last_event: Option<Last>,
 }
 
 #[derive(Serialize)]
@@ -90,6 +95,16 @@ struct CardView {
     read_at: Option<DateTime>,
     #[serde(serialize_with = "fecha::ser_marca")]
     updated_at: Option<Timestamp>,
+    event_id: Option<i64>,
+    assigned: bool,
+    /// Sale como `killed`: si la puso el servidor por una prueba que cortó `coord`.
+    #[serde(rename = "killed", serialize_with = "es_prueba_cortada")]
+    key: String,
+}
+
+fn es_prueba_cortada<S: serde::Serializer>(key: &str, s: S) -> Result<S::Ok, S::Error> {
+    let number = key.strip_prefix("kill-").unwrap_or_default();
+    s.serialize_bool(!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
 #[derive(Serialize, FromRow)]
@@ -111,6 +126,7 @@ struct DecisionView {
     applied_at: Option<DateTime>,
     #[serde(serialize_with = "fecha::ser_marca_us")]
     created_at: Option<Timestamp>,
+    event_id: Option<i64>,
 }
 
 #[derive(Serialize, FromRow)]
@@ -197,6 +213,7 @@ pub async fn show(presencia: Inject<Presencia>, _request: Request) -> laravel::R
     let config = laravel::config();
     let coord = config.section::<Coord>();
     let updated_at = db::table("stations")
+        .filter(col("archived_at").is_null())
         .order_by(col("reported_at").desc())
         .value::<Option<DateTime>>("reported_at")
         .await?
@@ -251,16 +268,26 @@ pub async fn show(presencia: Inject<Presencia>, _request: Request) -> laravel::R
                 "total",
                 "reported_at",
             ])
+            .filter(col("archived_at").is_null())
             .order_by("project")
             .order_by("section")
             .order_by("id")
             .get()
             .await?;
         let mut ids: Vec<i64> = stations.iter().map(|s| s.id).collect();
+        let unread: HashMap<i64, i64> = events::unread(None).await?.into_iter().collect();
+        let mut last: HashMap<i64, Last> = events::last(false).await?.into_iter().collect();
         for row in stations {
             let late = clock.late(row.reported_at.map(fecha::instante), &row.status, now);
             let listening = presencia.stations.active(row.id);
-            out.row(&StationView { row, late, listening }).await?;
+            out.row(&StationView {
+                late,
+                listening,
+                unread: unread.get(&row.id).copied().unwrap_or(0),
+                last_event: last.remove(&row.id),
+                row,
+            })
+            .await?;
         }
         out.close();
 
@@ -281,6 +308,9 @@ pub async fn show(presencia: Inject<Presencia>, _request: Request) -> laravel::R
                     "ref",
                     "read_at",
                     "updated_at",
+                    "event_id",
+                    "assigned",
+                    "key",
                 ])
                 .filter(col("station_id").is_in(stations))
                 .filter(col("read_at").is_null() | (col("col").ne("done") & col("dropped").eq(false)))
@@ -316,6 +346,7 @@ pub async fn show(presencia: Inject<Presencia>, _request: Request) -> laravel::R
                     "result",
                     "applied_at",
                     "created_at",
+                    "event_id",
                 ])
                 .filter(col("id").is_in(ids))
                 .order_by("id")
@@ -324,6 +355,12 @@ pub async fn show(presencia: Inject<Presencia>, _request: Request) -> laravel::R
             for decision in &decisions {
                 out.row(decision).await?;
             }
+        }
+        out.close();
+
+        out.open("messages");
+        for message in &events::unread_messages().await? {
+            out.row(message).await?;
         }
         out.close();
 
@@ -342,6 +379,7 @@ pub async fn show(presencia: Inject<Presencia>, _request: Request) -> laravel::R
                 "max_temp",
                 "seen_at",
             ])
+            .filter(col("hidden_at").is_null())
             .order_by("name")
             .order_by("id")
             .get()
@@ -387,6 +425,7 @@ pub async fn show(presencia: Inject<Presencia>, _request: Request) -> laravel::R
                  (partition by host_id, status in ('queued', 'running') order by id desc) as n from leases) as t \
                  where n <= 100)"
             ))
+            .filter(col("station_id").is_in(stations::active_ids()))
             .order_by("id")
             .get()
             .await?;

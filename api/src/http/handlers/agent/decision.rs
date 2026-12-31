@@ -9,6 +9,7 @@ use laravel::validation::Sometimes;
 use serde_json::json;
 
 use crate::coord::aviso::aviso;
+use crate::coord::events::{self, New};
 use crate::coord::presencia::Presencia;
 use crate::coord::reglas::PhpBool;
 use crate::coord::stations::{self, DecisionInput, Who};
@@ -81,6 +82,7 @@ pub async fn answers(
     let body = json!({
         "answers": stations::answers(&station).await?,
         "pending": stations::pending(&station).await?,
+        "inbox": events::inbox(station.id).await?,
     });
 
     Ok(Json(body).into_response())
@@ -126,6 +128,19 @@ pub async fn applied(
                 applied_at: fecha::ahora_us()
             })
             .await?;
+            let mut data = json!({ "decision_id": decision.id });
+            if decision.answered_at.is_none() {
+                data["closed"] = true.into();
+            }
+            let new = New {
+                kind: "applied",
+                author: "agent",
+                text: Some(cuerpo.result.clone()),
+                data: Some(data),
+                reply_to: decision.event_id,
+                ..New::default()
+            };
+            events::add(station.id, new).await?;
         }
 
         Ok(Json(json!({ "id": decision.id, "status": "applied" })).into_response())

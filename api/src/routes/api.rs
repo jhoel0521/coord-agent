@@ -1,7 +1,7 @@
 //! Los agentes (`coord`), sin cookies ni sesión.
 use laravel::prelude::*;
 
-use crate::http::handlers::agent::{decision, lease, login, monitor, report, station};
+use crate::http::handlers::agent::{decision, lease, login, message, monitor, report, station};
 use crate::http::middleware::agent::agent;
 use crate::http::middleware::limit::limit;
 
@@ -22,6 +22,10 @@ pub fn routes(route: &mut Router) {
             route.post("/decisions", decision::store);
             route.post("/answers", decision::answers);
             route.post("/decisions/{id}/applied", decision::applied);
+
+            route.post("/inbox/seen", message::seen);
+            route.post("/messages", message::store);
+            route.post("/tasks/{id}/decline", message::decline);
 
             route.post("/leases", lease::store);
             route.post("/leases/{id}/beat", lease::beat);

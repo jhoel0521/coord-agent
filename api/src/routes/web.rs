@@ -1,7 +1,7 @@
 //! La persona (la web), con sesión por cookie y CSRF.
 use laravel::prelude::*;
 
-use crate::http::handlers::human::{board, card, decision, host, lease, login, push, session, settings};
+use crate::http::handlers::human::{board, card, chat, decision, host, lease, login, push, session, settings};
 use crate::http::middleware::person::person;
 
 pub fn routes(route: &mut Router) {
@@ -13,6 +13,12 @@ pub fn routes(route: &mut Router) {
         route.middleware(person).group(|route| {
             route.get("/board", board::show);
             route.post("/cards/read", card::read);
+
+            route.get("/chats/archived", chat::archived);
+            route.get("/chats/{id}/events", chat::events);
+            route.post("/chats/{id}/messages", chat::send);
+            route.post("/chats/{id}/read", chat::read);
+            route.get("/search", chat::search);
 
             route.post("/decisions/{id}/answer", decision::answer);
             route.delete("/decisions/{id}", decision::destroy);

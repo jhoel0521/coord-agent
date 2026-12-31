@@ -178,7 +178,8 @@ pub async fn token(request: Request) -> laravel::Result<Response> {
                 // Sin cambios no escribe: `updated_at` se queda, como en PHP.
                 update!(host {
                     name: login.host_name.clone(),
-                    os: Some(login.os.clone())
+                    os: Some(login.os.clone()),
+                    hidden_at: None::<DateTime>
                 })
                 .await?;
                 host

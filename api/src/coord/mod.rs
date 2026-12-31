@@ -1,6 +1,7 @@
 //! Reglas de Coord y lo que comparten los manejadores.
 pub mod aviso;
 pub mod clock;
+pub mod events;
 pub mod fecha;
 pub mod leases;
 pub mod notifier;

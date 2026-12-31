@@ -91,8 +91,10 @@ async fn filas(tablas: &[(String, Vec<String>)]) -> laravel::Result<Vec<String>>
             todo.push(fila.try_get::<String>("v")?);
         }
     }
-    // El contador de `migrations` sí sube: es la migración que se anota.
-    todo.retain(|f| !f.starts_with("sqlite_sequence text 'migrations'"));
+    // Estos contadores sí suben: las migraciones que se anotan y los hechos que salen de lo vigente.
+    todo.retain(|f| {
+        !f.starts_with("sqlite_sequence text 'migrations'") && !f.starts_with("sqlite_sequence text 'events'")
+    });
 
     Ok(todo)
 }
@@ -115,21 +117,29 @@ async fn las_migraciones_nuevas_solo_agregan(app: Application) -> laravel::Resul
     let despues = esquema().await?;
     let nuevas: Vec<&String> = despues.iter().filter(|l| !antes.contains(l)).collect();
     let esperadas = [
+        "table cards ",
         "table decisions ",
+        "table events ",
+        "index events_inbox ",
+        "index events_station_id_author_client_id_unique ",
+        "index events_station_id_id_index ",
+        "index events_unread ",
         "table hosts ",
         "table leases ",
+        "table stations ",
         "table test_stats ",
         "index test_stats_host_id_project_command_key_id_index ",
         "2026_12_24_000000_add_multiple_to_decisions_table ",
         "2026_12_31_000000_add_monitor_to_hosts_table ",
         "2026_12_31_000001_create_test_stats_table ",
+        "2026_12_31_000002_create_events_table ",
     ];
     assert_eq!(nuevas.len(), esperadas.len(), "{nuevas:#?}");
     for (nueva, esperada) in nuevas.iter().zip(esperadas) {
         assert!(nueva.starts_with(esperada), "{nuevas:#?}");
     }
-    // Tres migraciones, una tabla y su índice; las otras tres tablas ya estaban.
-    assert_eq!(despues.len(), antes.len() + 5);
+    // Cuatro migraciones, dos tablas y sus cinco índices; las otras cinco tablas ya estaban.
+    assert_eq!(despues.len(), antes.len() + 11);
     let total = db::table("decisions").count().await?;
     assert_eq!(
         db::table("decisions")
@@ -141,6 +151,63 @@ async fn las_migraciones_nuevas_solo_agregan(app: Application) -> laravel::Resul
 
     migrar(&app).await;
     assert_eq!(esquema().await?, despues);
+
+    Ok(())
+}
+
+/// Lo vigente queda anotado en orden, unido a su fila y leído.
+#[laravel::test(app = sobre_php)]
+async fn lo_vigente_pasa_al_historial(app: Application) -> laravel::Result<()> {
+    // Una cortada y una común por hacer, que la base de ejemplo no trae.
+    for (key, col, dropped) in [("kill-9", "done", true), ("por-hacer", "todo", false)] {
+        db::table("cards")
+            .insert(db::values! {
+                "station_id": 1, "key": key, "col": col, "title": key, "important": dropped, "dropped": dropped,
+                "created_at": "2026-12-23 11:00:00", "updated_at": "2026-12-23 11:00:00",
+            })
+            .await?;
+    }
+    migrar(&app).await;
+
+    let mut hechos: Vec<(i64, i64, String, Option<i64>, String)> = Vec::new();
+    let sql = "SELECT id, station_id, kind, reply_to, created_at FROM events ORDER BY id";
+    for h in db::connection("sqlite")?.query(sql).select().await? {
+        hechos.push((
+            h.try_get("id")?,
+            h.try_get("station_id")?,
+            h.try_get("kind")?,
+            h.try_get("reply_to")?,
+            h.try_get("created_at")?,
+        ));
+    }
+    let de = |id: Option<i64>| hechos.iter().find(|h| Some(h.0) == id).map(|h| h.2.as_str());
+    for decision in Decision::query().get().await? {
+        assert_eq!(de(decision.event_id), Some("question"));
+        let propios = |kind: &str| {
+            hechos
+                .iter()
+                .filter(|h| h.2 == kind && h.3 == decision.event_id)
+                .count()
+        };
+        assert_eq!(propios("answer"), usize::from(decision.answer.is_some()));
+        assert_eq!(propios("applied"), usize::from(decision.applied_at.is_some()));
+    }
+    for card in Card::query().get().await? {
+        let esperado = match (card.key.as_str(), card.col.as_str()) {
+            ("kill-9", _) => Some("test_killed"),
+            ("por-hacer", _) => None,
+            (_, "doing") => Some("card_started"),
+            _ => Some("card_done"),
+        };
+        assert_eq!(de(card.event_id), esperado, "{}", card.key);
+        let leida = hechos.iter().any(|h| h.2 == "card_read" && h.3 == card.event_id);
+        assert_eq!(leida, card.read_at.is_some(), "{}", card.key);
+    }
+    for station in Station::query().get().await? {
+        let ultimo = hechos.iter().filter(|h| h.1 == station.id).map(|h| h.0).max();
+        assert_eq!((station.last_event_id, station.read_event_id), (ultimo, ultimo));
+    }
+    assert!(hechos.is_sorted_by(|a, b| a.4[..19] <= b.4[..19]), "{hechos:?}");
 
     Ok(())
 }
@@ -292,6 +359,7 @@ async fn lo_que_escribe_rust_queda_igual(app: Application) -> laravel::Result<()
 /// Lo que PHP no toca: `updated_at` al leer una tarjeta o al cambiarla solo de lugar.
 #[laravel::test(app = sobre_php)]
 async fn se_puede_escribir_sin_mover_updated_at(app: Application) -> laravel::Result<()> {
+    migrar(&app).await;
     a_las(&app, "2026-12-23T13:00:00Z");
     let antes = "text 2026-12-23 12:00:00";
 

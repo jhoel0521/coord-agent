@@ -29,6 +29,11 @@ pub struct Station {
     pub reported_at: Option<DateTime>,
     #[serde(serialize_with = "fecha::ser_opt")]
     pub seen_at: Option<DateTime>,
+    #[serde(serialize_with = "fecha::ser_opt")]
+    pub archived_at: Option<DateTime>,
+    /// Hasta qué hecho leyó la persona.
+    pub read_event_id: Option<i64>,
+    pub last_event_id: Option<i64>,
     #[serde(serialize_with = "fecha::ser_marca")]
     pub created_at: Option<Timestamp>,
     #[serde(serialize_with = "fecha::ser_marca")]

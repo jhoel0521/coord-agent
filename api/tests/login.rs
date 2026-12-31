@@ -349,7 +349,7 @@ async fn revocar_libera_las_reservas_y_conserva_los_puestos(app: Application) ->
 }
 
 #[laravel::test]
-async fn quitar_el_ultimo_puesto_de_una_pc_sin_credenciales_la_borra(app: Application) -> laravel::Result<()> {
+async fn quitar_el_ultimo_puesto_de_una_pc_sin_credenciales_la_oculta(app: Application) -> laravel::Result<()> {
     let host = create!(Host {
         machine_id: "m-9",
         name: "PC-9"
@@ -367,7 +367,7 @@ async fn quitar_el_ultimo_puesto_de_una_pc_sin_credenciales_la_borra(app: Applic
         .with_session(sesion().await?)
         .await
         .assert_ok();
-    assert!(Host::query().get().await?.is_empty());
+    assert!(Host::find_or_fail(host.id).await?.hidden_at.is_some());
 
     Ok(())
 }

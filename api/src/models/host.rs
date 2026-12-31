@@ -48,6 +48,9 @@ pub struct Host {
     pub disk_free_mb: Option<i64>,
     #[serde(serialize_with = "ser_numero")]
     pub disk_busy_pct: Option<f64>,
+    /// Ya no se usa, pero tiene chats archivados.
+    #[serde(serialize_with = "fecha::ser_opt")]
+    pub hidden_at: Option<DateTime>,
     #[serde(serialize_with = "fecha::ser_marca")]
     pub created_at: Option<Timestamp>,
     #[serde(serialize_with = "fecha::ser_marca")]

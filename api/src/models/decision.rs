@@ -34,6 +34,8 @@ pub struct Decision {
     pub result: Option<String>,
     #[serde(serialize_with = "fecha::ser_opt")]
     pub applied_at: Option<DateTime>,
+    /// La pregunta, en `events`.
+    pub event_id: Option<i64>,
     #[serde(serialize_with = "fecha::ser_marca_us")]
     pub created_at: Option<Timestamp>,
     #[serde(serialize_with = "fecha::ser_marca_us")]

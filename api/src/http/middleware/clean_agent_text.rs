@@ -8,7 +8,9 @@ use crate::http::middleware::php::invisible;
 
 const MAX_BYTES: usize = 256 * 1024;
 /// Los campos (último tramo de la clave) que conservan saltos y tabulaciones.
-const MULTILINE: [&str; 7] = ["note", "summary", "question", "context", "example", "detail", "result"];
+const MULTILINE: [&str; 9] = [
+    "note", "summary", "question", "context", "example", "detail", "result", "text", "reason",
+];
 const SIN_JSON: &str = "Envíe el pedido como JSON en UTF-8.";
 const NOT_UTF8: &str = "El texto tiene que estar en UTF-8. Guárdelo así y vuelva a enviarlo.";
 
