@@ -1,8 +1,8 @@
 name: servidor
 
+# Se lanza sobre la etiqueta: gh workflow run release-api.yml --ref api-v0.0.0
 on:
-  push:
-    tags: ["api-v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,6 +40,7 @@ jobs:
           name: coord-api-linux-x86_64
           path: dist/coord-api-linux-x86_64
           if-no-files-found: error
+          retention-days: 1
 
   publish:
     needs: build

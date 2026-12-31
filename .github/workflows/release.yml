@@ -1,8 +1,8 @@
 name: binarios
 
+# Se lanza sobre la etiqueta: gh workflow run release.yml --ref v0.0.0
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -34,6 +34,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: rustup toolchain install 1.97.1 --profile minimal --target ${{ matrix.target }} && rustup default 1.97.1
+      - run: cargo test --locked --target ${{ matrix.target }}
+        working-directory: cli
       - run: cargo build --release --locked --target ${{ matrix.target }}
         working-directory: cli
         env:
@@ -46,6 +48,7 @@ jobs:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
           if-no-files-found: error
+          retention-days: 1
 
   publish:
     needs: build
