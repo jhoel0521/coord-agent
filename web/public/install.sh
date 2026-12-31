@@ -2,7 +2,7 @@
 # Instala coord en ~/.coord/bin (Linux).
 set -eu
 
-VERSION="v0.3.0"
+VERSION="v0.4.0"
 BASE="https://github.com/jhoel0521/coord-agent/releases/download/$VERSION"
 ASSET="coord-linux-x86_64"
 
