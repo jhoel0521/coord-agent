@@ -83,7 +83,7 @@ while True:
     _, status = os.waitpid(child, os.WUNTRACED)
     if not os.WIFSTOPPED(status): sys.exit(os.waitstatus_to_exitcode(status))
     open(note, 'w').close()
-    time.sleep(1.5)
+    while not os.path.exists(note + '.sigue'): time.sleep(0.02)
     os.killpg(child, signal.SIGCONT)
 ";
 
@@ -102,8 +102,9 @@ fn control_z_pauses_and_keeps_the_reservation() {
     terminal.press("\x1a");
     until("la pausa", || fs::exists(&note).unwrap());
     let before = bodies(&log, BEAT).len();
-    thread::sleep(Duration::from_millis(1000));
-    assert!(bodies(&log, BEAT).len() > before, "sin latidos la reserva vence");
+    // Sin latidos la reserva vence. El primero pudo salir antes de la pausa.
+    until("los latidos en pausa", || bodies(&log, BEAT).len() > before + 1);
+    fs::write(format!("{note}.sigue"), "").unwrap();
     assert_eq!(terminal.wait(), 0);
 }
 

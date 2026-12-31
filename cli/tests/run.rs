@@ -330,9 +330,15 @@ fn released_by_the_person_keeps_running() {
         _ => (200, json!({})),
     });
     let pc = Pc::new("released", &url);
-    let done = pc.run(&["--ram", "100M", "--", "node", "-e", &sleeps(2500)]);
+    let ends = pc.path("termina");
+    let script = "setInterval(()=>require('fs').existsSync(process.argv[1])&&process.exit(0),20)";
+    let running = pc.start(&["--ram", "100M", "--", "node", "-e", script, &ends]);
+    until("el aviso", || running.err.text().contains("liberó la reserva"));
+    // Varios latidos después, sigue corriendo y ya no late.
+    thread::sleep(Duration::from_millis(BEAT_MS * 5));
+    fs::write(&ends, "").unwrap();
+    let done = running.finish();
     assert_eq!(done.code, 0, "{}", done.err);
-    assert!(done.err.contains("liberó la reserva"), "{}", done.err);
     assert_eq!((bodies(&log, BEAT).len(), bodies(&log, END).len()), (1, 0));
 }
 
