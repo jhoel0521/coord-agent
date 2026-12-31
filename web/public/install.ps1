@@ -4,7 +4,7 @@
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-    $version = 'v0.2.1'
+    $version = 'v0.3.0'
     $base = "https://github.com/jhoel0521/coord-agent/releases/download/$version"
     $asset = 'coord-windows-x86_64.exe'
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
@@ -32,11 +32,20 @@
         $bin = Join-Path $env:USERPROFILE '.coord\bin'
         New-Item -ItemType Directory -Force -Path $bin | Out-Null
         $exe = Join-Path $bin 'coord.exe'
+        # Windows deja cambiar el nombre de un programa en uso, pero no reemplazarlo.
+        Remove-Item -Force (Join-Path $bin 'coord.viejo-*.exe') -ErrorAction SilentlyContinue
+        $old = $null
         try {
+            if (Test-Path $exe) {
+                $old = Join-Path $bin "coord.viejo-$([IO.Path]::GetRandomFileName()).exe"
+                Move-Item -Force $exe $old
+            }
             Move-Item -Force (Join-Path $tmp $asset) $exe
         } catch {
-            throw "No se instalo: $exe esta en uso. Cierre los agentes que lo usan y vuelva a intentarlo."
+            if ($old -and (Test-Path $old) -and -not (Test-Path $exe)) { Move-Item -Force $old $exe }
+            throw "No se instalo: no se pudo reemplazar $exe. Cierre los agentes que lo usan y vuelva a intentarlo."
         }
+        if ($old) { Remove-Item -Force $old -ErrorAction SilentlyContinue }
 
         & $exe skill install
         if ($LASTEXITCODE -ne 0) {
