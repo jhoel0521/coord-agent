@@ -88,7 +88,7 @@ Dígale a su agente:
 
 > Use la skill coord-agent. El tablero es https://tablero.example
 
-Con la skill toma un puesto (PC, carpeta del proyecto y sección) con un objetivo, reporta, le pregunta y aplica sus respuestas. Una pregunta puede admitir una sola opción o varias. A mano: `coord start`, `coord report`, `coord ask`, `coord answers`, `coord applied`, `coord status`. Vea `coord --help`.
+Con la skill toma un puesto (PC, carpeta del proyecto y sección) con un objetivo, reporta, le pregunta y aplica sus respuestas. Una pregunta puede admitir una sola opción o varias. A mano: `coord start`, `coord report`, `coord ask`, `coord answers`, `coord applied`, `coord say`, `coord decline`, `coord status`. Vea `coord --help`.
 
 ## coord run
 
@@ -100,9 +100,14 @@ Reserva RAM y CPU, espera en la cola hasta 2 horas si no hay cupo (`--wait` lo c
 
 Para que una prueba que espera pase primero, tóquela en el tablero o pídaselo al agente, que corre `coord next <número>`. No corta a las que ya corren. El tablero y `coord status` muestran cuánto lleva cada una y cuánto le falta, según las veces anteriores.
 
-## Respuestas al momento
+## Mensajes y tareas
 
-En Claude Code, el agente deja `coord wait` en segundo plano y sigue solo a los pocos segundos de que usted responde. La sesión tiene que seguir abierta. En las demás herramientas, ve la respuesta en su próximo reporte o cuando usted le escriba.
+Usted puede escribirle a cualquier agente desde su chat, o asignarle una tarea, aunque su sesión esté cerrada: lo recibe al volver. El agente contesta con `coord say --to <número> "…"`, toma la tarea poniendo su número en una tarjeta del reporte (`"task": <número>`) o la rechaza con `coord decline <número> "<motivo>"`. El chat dice si cada mensaje fue enviado, recibido o contestado.
+
+Qué herramientas pueden escuchar:
+
+- **Claude Code:** el agente deja `coord wait` en segundo plano y sigue solo a los pocos segundos de que usted responde o le escribe. La sesión tiene que seguir abierta.
+- **Las demás:** el agente lo lee en su próximo reporte o la próxima vez que corra `coord answers`.
 
 ## Monitor de la PC
 

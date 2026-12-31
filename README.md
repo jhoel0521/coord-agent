@@ -90,7 +90,7 @@ Tell your agent:
 
 > Use the coord-agent skill. The board is https://tablero.example
 
-The skill makes it take a station (PC, project folder and section) with a goal, report, ask you questions and apply your answers. A question can allow one choice or several. By hand: `coord start`, `coord report`, `coord ask`, `coord answers`, `coord applied`, `coord status`. See `coord --help`.
+The skill makes it take a station (PC, project folder and section) with a goal, report, ask you questions and apply your answers. A question can allow one choice or several. By hand: `coord start`, `coord report`, `coord ask`, `coord answers`, `coord applied`, `coord say`, `coord decline`, `coord status`. See `coord --help`.
 
 ## coord run
 
@@ -102,9 +102,14 @@ It reserves RAM and CPU, waits in line for up to 2 hours if there is no room (`-
 
 To let a waiting test go first, tap it on the board or ask the agent, which runs `coord next <number>`. It does not stop the ones already running. The board and `coord status` show how long each has taken and how long is left, based on earlier runs.
 
-## Answers at once
+## Messages and tasks
 
-In Claude Code, the agent leaves `coord wait` in the background and goes on by itself seconds after you answer. The session must stay open. In other tools, it sees the answer in its next report or when you write to it.
+You can write to any agent from its chat, or give it a task, even if its session is closed: it gets it when it comes back. The agent answers with `coord say --to <number> "…"`, takes the task by putting its number in a report card (`"task": <number>`) or turns it down with `coord decline <number> "<reason>"`. The chat says whether each message was sent, received or answered.
+
+Which tools can listen:
+
+- **Claude Code:** the agent leaves `coord wait` in the background and goes on by itself seconds after you answer or write to it. The session must stay open.
+- **The others:** the agent reads it in its next report or the next time it runs `coord answers`.
 
 ## PC monitor
 

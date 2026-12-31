@@ -1,11 +1,11 @@
 # Coord-agent: reglas para agentes
 
 ## Qué es
-Un tablero donde agentes de IA reportan a una persona, le piden decisiones y se reparten la RAM y la CPU de cada PC.
+Una web donde agentes de IA reportan a una persona, conversan con ella en un chat por agente, le piden decisiones y se reparten la RAM y la CPU de cada PC.
 
 ## Carpetas
 - `api/`: Laravel para Rust (`laravel-rust` 0.5.0), Rust 1.99 o más, SQLite. Solo API JSON, sin vistas ni Node.
-- `web/`: Astro 7 con React 19 como SPA y Tailwind 4. Se usa pnpm; nunca npm ni yarn.
+- `web/`: Astro 7 con React 19 como SPA y Tailwind 4. Se usa pnpm; nunca npm ni yarn. Antes de tocar pantallas, leer `DESIGN.md` y `.ux/standard/`.
 - `cli/`: programa `coord` en Rust 2024.
 - `skill/coord-agent/`: la skill que usan los agentes.
 - `openspec/`: planes y specs.
@@ -45,7 +45,7 @@ Un tablero donde agentes de IA reportan a una persona, le piden decisiones y se 
 - Publicar `coord`: subir la versión en `cli/Cargo.toml`, `install.sh` e `install.ps1`, crear la etiqueta `vX.Y.Z` y lanzar `gh workflow run release.yml --ref vX.Y.Z` (binarios).
 - Publicar la API: subir la versión en `api/Cargo.toml`, crear la etiqueta `api-vX.Y.Z` y lanzar `gh workflow run release-api.yml --ref api-vX.Y.Z` (servidor). Después, pegar en `api/Dockerfile` lo que muestra.
 - La web entrega los instaladores: se despliega cuando la versión de `coord` ya se descarga. Si se despliega sola al subir `main`, se sube primero la etiqueta, se publica y recién después se sube `main`.
-- Limpiar: quedan las dos últimas versiones de cada programa y las que nombren los instaladores o `api/Dockerfile`. La persona ve la lista, con el aviso «Esta lista no sabe qué versiones usan los tableros ya instalados», y confirma. Las etiquetas se conservan.
+- Limpiar: queda solo la última versión de cada programa y las que nombren los instaladores o `api/Dockerfile`. La persona ve la lista, con el aviso «Esta lista no sabe qué versiones usan los tableros ya instalados», y confirma. Las etiquetas se conservan.
 
 ## Comprobaciones
 - `cargo fmt` y `cargo clippy` en `api/`.
