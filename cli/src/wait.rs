@@ -1,4 +1,4 @@
-//! `coord wait`: termina cuando la persona responde, y así Claude Code retoma la sesión.
+//! `coord wait`: termina cuando la persona responde o escribe, y así Claude Code retoma la sesión.
 //!
 //! No anota nada en la sesión. Si anotara una respuesta cambiada mientras el agente aplica la
 //! anterior, `coord applied` daría por hecha la nueva.
@@ -16,7 +16,7 @@ use crate::run::shortened;
 use crate::{board, config};
 
 const NOT_HERE: &str = "«coord wait» solo sirve en Claude Code, que retoma el trabajo cuando termina. Aquí las respuestas llegan con su próximo reporte o con: coord answers";
-pub const HINT: &str = "Deje corriendo en segundo plano: coord wait. Termina cuando la persona responda.\n";
+pub const HINT: &str = "Deje corriendo en segundo plano: coord wait. Termina cuando la persona le responda o le escriba.\n";
 
 pub fn wait() -> i32 {
     let (code, text) = Context::real()
@@ -58,12 +58,15 @@ fn listen(ctx: &Context) -> Result<(i32, String)> {
     let ask = || ctx.call("/api/v1/answers", Some(&body)).and_then(http::accepted);
     let start = Instant::now();
     let mut pending = None;
+    // Un tablero con mensajes manda `inbox`: ahí se escucha aunque no haya preguntas.
+    let mut messages = false;
     loop {
         if (ctx.start_time)(pid) != Some(started) {
             return said(0, "");
         }
         if start.elapsed() >= limit {
             return said(75, match pending {
+                _ if messages => "Pasaron 12 horas sin novedades. Vuelva a dejar en segundo plano: coord wait",
                 Some(0) => "Pasaron 12 horas y no quedan preguntas sin aplicar.",
                 _ => "Pasaron 12 horas y quedan preguntas sin aplicar. Vuelva a dejar en segundo plano: coord wait",
             });
@@ -73,17 +76,21 @@ fn listen(ctx: &Context) -> Result<(i32, String)> {
                 let Some(now) = reply["pending"].as_u64() else {
                     return said(1, "El tablero es de una versión anterior y no puede avisar al momento. Pídale a la persona que lo actualice.");
                 };
-                if pending.is_none() && now == 0 {
+                messages = reply["inbox"].is_array();
+                if !messages && pending.is_none() && now == 0 {
                     return said(0, "No hay preguntas sin aplicar: no hay nada que esperar.");
                 }
                 pending = Some(now);
-                if is_new(ctx, &who.session, &reply)? {
+                if has_message(&reply) || is_new(ctx, &who.session, &reply)? {
                     // Quizá otra orden la está mostrando justo ahora: se le da tiempo a anotarla.
                     thread::sleep(every / 10);
-                    if let Ok(reply) = ask()
-                        && is_new(ctx, &who.session, &reply)?
-                    {
-                        return said(0, "Hay una respuesta nueva. Corra: coord answers");
+                    if let Ok(reply) = ask() {
+                        if is_new(ctx, &who.session, &reply)? {
+                            return said(0, "Hay una respuesta nueva. Corra: coord answers");
+                        }
+                        if has_message(&reply) {
+                            return said(0, "La persona le escribió. Corra: coord answers");
+                        }
                     }
                 }
             }
@@ -102,6 +109,11 @@ fn listen(ctx: &Context) -> Result<(i32, String)> {
         }
         thread::sleep(every);
     }
+}
+
+/// ¿Trae un mensaje o una tarea que ninguna orden mostró?
+fn has_message(reply: &Value) -> bool {
+    reply["inbox"].as_array().is_some_and(|inbox| !inbox.is_empty())
 }
 
 /// ¿Trae una respuesta que la sesión no mostró, o que cambió después?

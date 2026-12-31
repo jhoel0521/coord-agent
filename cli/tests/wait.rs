@@ -174,6 +174,47 @@ fn ends_when_there_is_nothing_to_wait_for() {
     assert!(code == 0 && text.contains("No hay preguntas sin aplicar"), "{text}");
 }
 
+fn inbox(pending: u64, list: Value) -> Value {
+    let mut body = answers(pending, &[]);
+    body["inbox"] = list;
+    body
+}
+
+#[test]
+fn listens_without_questions_and_a_message_wakes_it() {
+    let pc = Pc::new("message", 200, inbox(0, json!([])));
+    let mut waiting = pc.start();
+    pc.until_asked(4);
+    assert!(waiting.0.try_wait().unwrap().is_none());
+    pc.says(200, inbox(0, json!([{ "id": 3, "kind": "message", "text": "¿Cómo va?" }])));
+    assert_eq!(waiting.finish(), (0, "La persona le escribió. Corra: coord answers\n".into()));
+    // La espera no lo muestra, así que tampoco lo confirma.
+    assert!(bodies(&pc.log, "/api/v1/inbox/seen").is_empty());
+    let (code, text) = pc.run(&["answers"]);
+    assert!(code == 0 && text.contains("Mensajes de la persona:\n  [3] ¿Cómo va?"), "{text}");
+    assert_eq!(bodies(&pc.log, "/api/v1/inbox/seen")[0]["ids"], json!([3]));
+}
+
+#[test]
+fn after_twelve_hours_without_questions_asks_to_be_left_again() {
+    let mut pc = Pc::new("hours-messages", 200, inbox(0, json!([])));
+    pc.tick = TICK;
+    let (code, text) = pc.run(&["wait"]);
+    assert!(code == 75 && text.contains("Vuelva a dejar en segundo plano: coord wait"), "{text}");
+}
+
+#[test]
+fn say_reads_the_standard_input() {
+    use std::io::Write as _;
+    let pc = Pc::new("say", 200, answers(0, &[]));
+    let mut child = pc.command(&["say", "--to", "3"], std::process::id()).stdin(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all("Listo.\nQueda una parte.\n".as_bytes()).unwrap();
+    let (code, text) = finish(child);
+    assert!(code == 0 && text.contains("Mensaje enviado"), "{text}");
+    let sent = &bodies(&pc.log, "/api/v1/messages")[0];
+    assert_eq!((&sent["text"], &sent["reply_to"]), (&json!("Listo.\nQueda una parte."), &json!(3)));
+}
+
 #[test]
 fn only_one_per_session() {
     let pc = Pc::new("one", 200, answers(1, &[]));
@@ -259,6 +300,9 @@ fn the_other_commands_ask_for_it_only_when_it_helps() {
     for args in [&report[..], &["answers"], &start] {
         assert!(!pc.run(args).1.contains(HINT), "{args:?}");
     }
+    // Con mensajes, siempre.
+    pc.says(200, inbox(0, json!([])));
+    assert!(pc.run(&["answers"]).1.contains(HINT));
     // Ni en otra herramienta.
     pc.says(200, answers(1, &[]));
     let codex = |args: &[&str]| {

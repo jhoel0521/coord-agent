@@ -67,7 +67,7 @@ enum Cmd {
         #[arg(value_name = "ARCHIVO")]
         file: Option<PathBuf>,
     },
-    /// Muestra las respuestas de la persona
+    /// Muestra las respuestas y los mensajes de la persona
     #[command(override_usage = "coord answers")]
     Answers,
     /// Registra qué se hizo con una respuesta
@@ -80,10 +80,30 @@ enum Cmd {
         #[arg(value_name = "RESULTADO")]
         result: String,
     },
+    /// Le escribe a la persona en su chat
+    #[command(override_usage = "coord say [--to <NÚMERO>] [TEXTO]")]
+    Say {
+        /// Número del mensaje o la tarea que contesta
+        #[arg(long, value_name = "NÚMERO")]
+        to: Option<u64>,
+        /// Lo que quiere decir; sin él, lee la entrada estándar
+        #[arg(value_name = "TEXTO")]
+        text: Option<String>,
+    },
+    /// Rechaza una tarea que le asignó la persona
+    #[command(override_usage = "coord decline <NÚMERO> <MOTIVO>")]
+    Decline {
+        /// Número de la tarea
+        #[arg(value_name = "NÚMERO")]
+        number: u64,
+        /// Por qué no puede hacerla
+        #[arg(value_name = "MOTIVO")]
+        reason: String,
+    },
     /// Reserva RAM y CPU, corre el comando y libera la reserva
     #[command(override_usage = "coord run --ram <RAM> [opciones] -- <COMANDO>...")]
     Run(RunArgs),
-    /// Espera en segundo plano y termina cuando la persona responde (Claude Code)
+    /// Espera en segundo plano y termina cuando la persona responde o escribe (Claude Code)
     #[command(override_usage = "coord wait")]
     Wait,
     /// Pone primera una prueba suya que espera; solo si la persona se lo pide
@@ -269,6 +289,8 @@ fn main() {
         Cmd::Ask { file } => board::ask(file.as_deref()),
         Cmd::Answers => board::answers(),
         Cmd::Applied { id, result } => board::applied(&id, &result),
+        Cmd::Say { to, text } => board::say(to, text),
+        Cmd::Decline { number, reason } => board::decline(number, &reason),
         Cmd::Run(args) => run::run(args),
         Cmd::Wait => wait::wait(),
         Cmd::Next { number } => board::next(number),

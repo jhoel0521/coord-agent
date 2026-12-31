@@ -213,8 +213,8 @@ fn exchange(
 }
 
 /// Casi todo lo que llega lo escribió algún agente: nada puede mover el cursor, invertir
-/// el texto ni abrir una línea que parezca de `coord`. Solo la pregunta y la respuesta
-/// de `answers[]` conservan sus saltos.
+/// el texto ni abrir una línea que parezca de `coord`. Solo conservan sus saltos la pregunta y
+/// la respuesta de `answers[]` y el texto de `inbox[]`, que escribe la persona.
 fn clean(body: &mut Value) {
     fn walk(value: &mut Value, multiline: bool) {
         match value {
@@ -224,20 +224,25 @@ fn clean(body: &mut Value) {
             _ => {}
         }
     }
-    if let Some(Value::Array(answers)) = body.get_mut("answers").map(Value::take) {
-        walk(body, false);
-        let mut answers = Value::Array(answers);
-        for answer in answers.as_array_mut().into_iter().flatten() {
-            match answer {
-                Value::Object(map) => map.iter_mut().for_each(|(key, v)| {
-                    walk(v, key == "question" || key == "answer")
-                }),
-                other => walk(other, false),
+    const MULTILINE: [(&str, &[&str]); 2] = [("answers", &["question", "answer"]), ("inbox", &["text"])];
+    let apart = MULTILINE.map(|(name, keep)| (name, keep, body.get_mut(name).map(Value::take)));
+    walk(body, false);
+    for (name, keep, list) in apart {
+        let Some(mut list) = list else { continue };
+        match &mut list {
+            Value::Array(items) => {
+                for item in items {
+                    match item {
+                        Value::Object(map) => {
+                            map.iter_mut().for_each(|(key, v)| walk(v, keep.contains(&key.as_str())));
+                        }
+                        other => walk(other, false),
+                    }
+                }
             }
+            other => walk(other, false),
         }
-        body["answers"] = answers;
-    } else {
-        walk(body, false);
+        body[name] = list;
     }
 }
 
@@ -345,6 +350,7 @@ pub(crate) mod tests {
             "message": dirty,
             "stations": [{"doing": [dirty]}],
             "answers": [{"question": dirty, "answer": dirty, "key": dirty}],
+            "inbox": [{"text": dirty, "title": dirty}],
         });
         let (_, body) = answer("200 OK", &sent.to_string()).unwrap();
         let line = "a  \tb cde".replace('\t', " ");
@@ -354,6 +360,11 @@ pub(crate) mod tests {
         for field in ["question", "answer"] {
             assert_eq!(body["answers"][0][field], "a\n\tb cde");
         }
+        assert_eq!(body["inbox"][0]["text"], "a\n\tb cde");
+        assert_eq!(body["inbox"][0]["title"], line);
+        // También sin `answers`, y sin inventar los que no vinieron.
+        let (_, body) = answer("200 OK", &json!({"inbox": [{"text": dirty}]}).to_string()).unwrap();
+        assert_eq!(body, json!({"inbox": [{"text": "a\n\tb cde"}]}));
     }
 
     #[test]
