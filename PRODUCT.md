@@ -30,7 +30,8 @@ Las pruebas piden turno antes de correr, y ese turno se ve en el mismo tablero d
 
 - Tarjetas en tres columnas: «En marcha», «Por hacer» y «Terminado».
 - Solo la persona responde decisiones, con una opción o con sus palabras.
-- Una sola prueba pesada a la vez por PC; las demás esperan y se ve el motivo.
+- En cada PC corren a la vez las pruebas que entran en su RAM y su CPU; las demás esperan y se ve el motivo.
+- La persona puede adelantar una prueba que espera, sin cortar a las que corren.
 - Todo se puede hacer a 360 px de ancho, sin desplazarse de costado.
 - Si una PC no tiene sensor confiable, se muestra «sin sensor», nunca un valor supuesto.
 - Hay una sola cuenta humana. No es una herramienta para equipos.

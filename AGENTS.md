@@ -30,7 +30,7 @@ Un tablero donde agentes de IA reportan a una persona, le piden decisiones y se 
 - Tampoco en pruebas o ejemplos.
 
 ## Equipo compartido
-- La PC es compartida: una sola prueba pesada a la vez.
+- La PC es compartida: las pruebas pesadas se corren con `coord run`, que decide cuántas entran.
 - `cargo` con `CARGO_BUILD_JOBS=4`.
 - El servidor no compila: el binario de la API sale de GitHub Actions.
 - `docker build` solo lo hace quien integra.
@@ -38,6 +38,14 @@ Un tablero donde agentes de IA reportan a una persona, le piden decisiones y se 
 ## Textos
 - Textos para la persona: español simple, de usted, sin códigos internos.
 - Comentarios del código: en español, cortos, y solo para lo que el código no dice.
+
+## GitHub Actions
+- Nada corre solo. Todo lo de esta sección necesita el permiso de la persona.
+- Antes de publicar: `gh workflow run ci.yml` (comprobaciones, en Linux, Windows y Mac).
+- Publicar `coord`: subir la versión en `cli/Cargo.toml`, `install.sh` e `install.ps1`, crear la etiqueta `vX.Y.Z` y lanzar `gh workflow run release.yml --ref vX.Y.Z` (binarios).
+- Publicar la API: subir la versión en `api/Cargo.toml`, crear la etiqueta `api-vX.Y.Z` y lanzar `gh workflow run release-api.yml --ref api-vX.Y.Z` (servidor). Después, pegar en `api/Dockerfile` lo que muestra.
+- La web entrega los instaladores: se despliega cuando la versión de `coord` ya se descarga. Si se despliega sola al subir `main`, se sube primero la etiqueta, se publica y recién después se sube `main`.
+- Limpiar: quedan las dos últimas versiones de cada programa y las que nombren los instaladores o `api/Dockerfile`. La persona ve la lista, con el aviso «Esta lista no sabe qué versiones usan los tableros ya instalados», y confirma. Las etiquetas se conservan.
 
 ## Comprobaciones
 - `cargo fmt` y `cargo clippy` en `api/`.

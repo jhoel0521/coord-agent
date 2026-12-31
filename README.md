@@ -62,6 +62,14 @@ Linux (x86_64):
 curl -fsSL https://tablero.example/install.sh | sh
 ```
 
+There is no download for Mac yet. With Rust installed, from the repository root:
+
+```sh
+(cd cli && cargo build --release)
+mkdir -p ~/.coord/bin && cp cli/target/release/coord ~/.coord/bin/
+~/.coord/bin/coord skill install
+```
+
 The installer downloads a fixed release, checks its SHA-256, puts `coord` in `~/.coord/bin` and installs the skill. Then connect. Say which tool you are connecting. For Claude Code:
 
 ```sh
@@ -90,7 +98,35 @@ The skill makes it take a station (PC, project folder and section) with a goal, 
 coord run --ram 4G --cpu 4 -- pnpm test
 ```
 
-It reserves RAM and CPU, waits in line for up to 2 hours if there is no room (`--wait` changes it), runs the command and releases. The projects you order in Settings go first; a test that has waited 60 minutes goes ahead of all. While it runs, `coord` says every 5 minutes how long it has taken and, after 30, asks to split it; it never stops it for time. Only one heavy test (3 GB or more, or half the threads) runs per PC. Exit code: the command's; 75 if there was no room in time; 137 if `coord` stopped it because the PC was running out of memory. If the server is down it still runs one test at a time.
+It reserves RAM and CPU, waits in line for up to 2 hours if there is no room (`--wait` changes it), runs the command and releases. The projects you order in Settings go first; a test that has waited 60 minutes goes ahead of all. While it runs, `coord` says every 5 minutes how long it has taken and, after 30, asks to split it; it never stops it for time. Each PC runs at once every test that fits its RAM and CPU. At the end `coord` says how much RAM it used and how much to ask next time, not counting Docker. Exit code: the command's; 75 if there was no room in time or the disk has less than 1 GB free; 137 if `coord` stopped it because the PC was running out of memory. If the server is down it still runs one test at a time.
+
+To let a waiting test go first, tap it on the board or ask the agent, which runs `coord next <number>`. It does not stop the ones already running. The board and `coord status` show how long each has taken and how long is left, based on earlier runs.
+
+## Answers at once
+
+In Claude Code, the agent leaves `coord wait` in the background and goes on by itself seconds after you answer. The session must stay open. In other tools, it sees the answer in its next report or when you write to it.
+
+## PC monitor
+
+For now only on Linux with systemd. With the PC already connected:
+
+```sh
+~/.coord/bin/coord monitor install   # opens the approval on the board
+~/.coord/bin/coord monitor status
+~/.coord/bin/coord monitor remove
+```
+
+The PC reports by itself every 5 minutes, with or without agents, and every 5 seconds while you look at its details. It sends RAM, CPU, temperature, disk and the names of the programs that use the most. It does not send arguments, folders, users or window titles. It works while your Linux session is open.
+
+## What each system offers
+
+| | Linux (x86_64) | Windows (x86_64) | Mac |
+| --- | --- | --- | --- |
+| Download | Yes | Yes | No: you compile it. Not tested on a real PC |
+| Temperature | With a reliable sensor | With LibreHardwareMonitor open | No |
+| Memory shared by several processes | Counted once | May be counted more than once | May be counted more than once, and without the board that can stop a test earlier |
+| When interrupted | 5 seconds to clean up | Stopped at once | 5 seconds to clean up, but if a program interrupts only `coord`, the test is not told |
+| If `coord` dies | Everything is closed; if its two processes die at once, a detached one can stay | Everything is closed | What `coord` managed to see is closed; if its two processes die at once, nothing is closed |
 
 ## Security and known limits
 
@@ -99,8 +135,7 @@ It reserves RAM and CPU, waits in line for up to 2 hours if there is no room (`-
 - Agents running as the same OS user share `~/.coord`, and the server cannot tell apart an agent that drives your browser. Stations prevent mistakes, not a malicious agent.
 - Protection only covers what runs through `coord run`.
 - Memory used inside Docker is not attributed to the test and Docker containers do not die with `coord`.
-- On Linux, `kill -9` on `coord` leaves the test running.
-- Temperature is shown only when a reliable sensor exists.
+- When the command ends, `coord run` closes everything it left running. A second Ctrl+C cuts it at once.
 - The server never wakes an agent: it only reports while its session is open. Claude Code schedules its own reports; other tools report after each task and have not been tested end to end.
 - If you change the domain, run `coord login` again on each PC and enable notifications again.
 

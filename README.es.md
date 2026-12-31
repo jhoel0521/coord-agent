@@ -60,6 +60,14 @@ Linux (x86_64):
 curl -fsSL https://tablero.example/install.sh | sh
 ```
 
+En Mac todavía no hay una versión para descargar. Con Rust instalado, desde la raíz del repositorio:
+
+```sh
+(cd cli && cargo build --release)
+mkdir -p ~/.coord/bin && cp cli/target/release/coord ~/.coord/bin/
+~/.coord/bin/coord skill install
+```
+
 El instalador baja una versión fija, comprueba su SHA-256, deja `coord` en `~/.coord/bin` e instala la skill. Después conecte la PC. Indique qué herramienta conecta. Para Claude Code:
 
 ```sh
@@ -88,7 +96,35 @@ Con la skill toma un puesto (PC, carpeta del proyecto y sección) con un objetiv
 coord run --ram 4G --cpu 4 -- pnpm test
 ```
 
-Reserva RAM y CPU, espera en la cola hasta 2 horas si no hay cupo (`--wait` lo cambia), corre el comando y libera. Los proyectos que usted ordene en Ajustes pasan primero; una prueba que lleva 60 minutos esperando pasa antes que todas. Mientras corre, `coord` dice cada 5 minutos cuánto lleva y, a los 30, pide partirla; no la corta por tiempo. En cada PC corre una sola prueba pesada a la vez (3 GB o más, o la mitad de los hilos). Termina con el código del comando; con 75 si no hubo cupo a tiempo; con 137 si `coord` la cortó porque la PC se quedaba sin memoria. Si el servidor no responde, igual corre una sola prueba a la vez.
+Reserva RAM y CPU, espera en la cola hasta 2 horas si no hay cupo (`--wait` lo cambia), corre el comando y libera. Los proyectos que usted ordene en Ajustes pasan primero; una prueba que lleva 60 minutos esperando pasa antes que todas. Mientras corre, `coord` dice cada 5 minutos cuánto lleva y, a los 30, pide partirla; no la corta por tiempo. En cada PC corren a la vez todas las pruebas que entren en su RAM y su CPU. Al terminar, `coord` dice cuánta RAM usó y cuánta conviene pedir la próxima vez, sin contar Docker. Termina con el código del comando; con 75 si no hubo cupo a tiempo o queda menos de 1 GB en el disco; con 137 si `coord` la cortó porque la PC se quedaba sin memoria. Si el servidor no responde, igual corre una sola prueba a la vez.
+
+Para que una prueba que espera pase primero, tóquela en el tablero o pídaselo al agente, que corre `coord next <número>`. No corta a las que ya corren. El tablero y `coord status` muestran cuánto lleva cada una y cuánto le falta, según las veces anteriores.
+
+## Respuestas al momento
+
+En Claude Code, el agente deja `coord wait` en segundo plano y sigue solo a los pocos segundos de que usted responde. La sesión tiene que seguir abierta. En las demás herramientas, ve la respuesta en su próximo reporte o cuando usted le escriba.
+
+## Monitor de la PC
+
+Por ahora solo en Linux con systemd. Con la PC ya conectada:
+
+```sh
+~/.coord/bin/coord monitor install   # abre la aprobación en el tablero
+~/.coord/bin/coord monitor status
+~/.coord/bin/coord monitor remove
+```
+
+La PC informa sola cada 5 minutos, haya agentes o no, y cada 5 segundos mientras usted mira su detalle. Envía RAM, CPU, temperatura, disco y los nombres de los programas que más usan. No envía argumentos, carpetas, usuarios ni títulos de ventanas. Funciona mientras su sesión de Linux está abierta.
+
+## Qué ofrece cada sistema
+
+| | Linux (x86_64) | Windows (x86_64) | Mac |
+| --- | --- | --- | --- |
+| Descarga | Sí | Sí | No: se compila. Sin probar en una PC real |
+| Temperatura | Con un sensor confiable | Con LibreHardwareMonitor abierto | No |
+| Memoria compartida por varios procesos | Se cuenta una vez | Puede contarse más de una vez | Puede contarse más de una vez, y sin tablero eso puede cortar antes una prueba |
+| Al interrumpir | 5 segundos para limpiar | Se corta en el momento | 5 segundos para limpiar, pero si un programa manda la interrupción solo a `coord`, la prueba no se entera |
+| Si `coord` muere | Se cierra todo; si mueren sus dos procesos a la vez, uno separado puede quedar | Se cierra todo | Se cierra lo que `coord` alcanzó a ver; si mueren sus dos procesos a la vez, no se cierra nada |
 
 ## Seguridad y límites conocidos
 
@@ -97,8 +133,7 @@ Reserva RAM y CPU, espera en la cola hasta 2 horas si no hay cupo (`--wait` lo c
 - Los agentes de un mismo usuario del sistema comparten `~/.coord`, y el servidor no distingue a uno que maneja su navegador. Los puestos evitan errores, no a un agente malicioso.
 - La protección solo cubre lo que corre con `coord run`.
 - La memoria que se usa dentro de Docker no se cuenta a la prueba, y sus contenedores no mueren con `coord`.
-- En Linux, un `kill -9` a `coord` deja la prueba corriendo.
-- La temperatura se muestra solo si hay un sensor confiable.
+- Al terminar el comando, `coord run` cierra todo lo que haya dejado corriendo. Un segundo Ctrl+C la corta en el momento.
 - El servidor no despierta a nadie: un agente solo reporta con su sesión abierta. Claude Code programa sus reportes; las demás herramientas reportan al terminar cada tarea y no se probaron de punta a punta.
 - Si cambia el dominio, repita `coord login` en cada PC y active de nuevo los avisos.
 
