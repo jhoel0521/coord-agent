@@ -253,8 +253,8 @@ function HostSettings({ host, now, stations }: { host: Host; now: string; statio
       <p className="text-xs font-medium text-muted">Herramientas conectadas</p>
       {host.credentials.length === 0 && <p className="text-muted">Ninguna.</p>}
       {host.credentials.map((credential) => (
-        <CredentialRow key={credential.id} id={credential.id} tool={toolName(credential.tool)} host={host.name}
-          used={credential.last_used_at === null ? 'Sin usar todavía' : `Usada ${timeAgo(credential.last_used_at, now)}`} />
+        <CredentialRow key={credential.id} id={credential.id} tool={credential.tool} host={host.name}
+          used={credential.last_used_at === null ? 'Sin usar todavía' : `${credential.tool === 'monitor' ? 'Usado' : 'Usada'} ${timeAgo(credential.last_used_at, now)}`} />
       ))}
 
       {stations.length > 0 && <p className="text-xs font-medium text-muted">Puestos</p>}
@@ -267,17 +267,21 @@ function HostSettings({ host, now, stations }: { host: Host; now: string; statio
 
 function CredentialRow({ id, tool, host, used }: { id: number; tool: string; host: string; used: string }) {
   const revoke = useRevokeCredential();
+  const name = toolName(tool);
+  const monitor = tool === 'monitor';
   return (
     <ConfirmRow
-      name={tool}
+      name={name}
       detail={used}
       action="Revocar"
-      title={`¿Revocar ${tool} en ${host}?`}
+      title={`¿Revocar ${name} en ${host}?`}
       confirm="Sí, revocar"
-      warning="Dejará de enviar reportes y preguntas y de recibir sus respuestas. Sus pruebas correrán sin pedir turno al tablero. Para volver, habrá que conectarla y aprobarla otra vez."
+      warning={monitor
+        ? 'Esta PC dejará de informar sola. Sus agentes siguen igual.'
+        : 'Dejará de enviar reportes y preguntas y de recibir sus respuestas. Sus pruebas correrán sin pedir turno al tablero. Para volver, habrá que conectarla y aprobarla otra vez.'}
       busy={revoke.isPending}
       error={revoke.error}
-      onConfirm={() => revoke.mutate(id, { onSuccess: () => toast.success('Herramienta desconectada') })}
+      onConfirm={() => revoke.mutate(id, { onSuccess: () => toast.success(monitor ? 'Monitor desconectado' : 'Herramienta desconectada') })}
     />
   );
 }

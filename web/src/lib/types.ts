@@ -31,6 +31,7 @@ export interface Station {
   total: number;
   reported_at: string | null;
   late: boolean;
+  listening?: boolean; // un servidor anterior no lo manda
 }
 
 export interface Card {
@@ -90,6 +91,28 @@ export interface Host {
   credentials: Credential[];
 }
 
+export type TaskGroup = 'tests' | 'agents' | 'system' | 'apps';
+
+/** Los procesos de un mismo programa, sumados. */
+export interface HostTask {
+  name: string;
+  group: TaskGroup;
+  count: number;
+  ram_mb: number;
+  cpu_pct: number;
+}
+
+export interface HostDetail extends Pick<Host,
+  'id' | 'name' | 'os' | 'ram_total_mb' | 'ram_free_mb' | 'cpu_threads' | 'cpu_pct' | 'temp_c' | 'seen_at'> {
+  monitor: boolean;
+  tasks_at: string | null;
+  disk_free_mb: number | null;
+  disk_busy_pct: number | null;
+  tasks: HostTask[];
+}
+
+export type LeaseEstimate = 'ok' | 'past' | 'slow' | 'none';
+
 export interface Lease {
   id: number;
   host_id: number;
@@ -108,6 +131,11 @@ export interface Lease {
   queued_at: string;
   started_at: string | null;
   ended_at: string | null;
+  // Un servidor anterior no manda estos cuatro.
+  elapsed_s?: number | null;
+  remaining_s?: number | null;
+  estimate?: LeaseEstimate | null;
+  advanced_by?: 'agent' | 'person' | null;
 }
 
 export interface Board {

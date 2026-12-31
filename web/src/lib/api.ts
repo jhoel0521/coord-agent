@@ -1,6 +1,6 @@
 import { MutationCache, QueryCache, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
-  AnswerInput, Board, CardsReadInput, HostInput, LoginInput, LoginRequest, ProjectOrderInput,
+  AnswerInput, Board, CardsReadInput, HostDetail, HostInput, LoginInput, LoginRequest, ProjectOrderInput,
   PushSubscribeInput, PushTestInput, PushUnsubscribeInput, ResolveLoginInput, Session, SettingsInput,
 } from './types';
 
@@ -69,6 +69,7 @@ export function createQueryClient(): QueryClient {
     if (error.status === 401) {
       client.setQueryData<Session>(['session'], { logged_in: false });
       client.removeQueries({ queryKey: ['board'] });
+      client.removeQueries({ queryKey: ['host'] });
     }
     // Pedir la sesión otra vez renueva la cookie XSRF-TOKEN.
     if (error.status === 419) void client.invalidateQueries({ queryKey: ['session'] });
@@ -105,6 +106,16 @@ export function useBoard() {
   });
 }
 
+/** Pedirlo le avisa al monitor que alguien mira esa PC. Con la pestaña oculta no se pide. */
+export function useHostDetail(id: number) {
+  return useQuery({
+    queryKey: ['host', id],
+    queryFn: () => request<HostDetail>('GET', `/hosts/${id}`),
+    refetchInterval: 5000,
+    refetchOnWindowFocus: 'always',
+  });
+}
+
 export function useLogin() {
   const client = useQueryClient();
   return useMutation({
@@ -121,6 +132,7 @@ export function useLogout() {
     onSuccess: () => {
       client.setQueryData<Session>(['session'], { logged_in: false });
       client.removeQueries({ queryKey: ['board'] });
+      client.removeQueries({ queryKey: ['host'] });
     },
   });
 }
@@ -159,6 +171,11 @@ export const useRevokeCredential = () => useBoardAction((id: number) => request(
 export const useRemoveStation = () => useBoardAction((id: number) => request('DELETE', `/stations/${id}`));
 
 export const useReleaseLease = () => useBoardAction((id: number) => request('DELETE', `/leases/${id}`));
+
+/** Pone primera una prueba que espera, o la devuelve a su lugar. */
+export const useAdvanceLease = () =>
+  useBoardAction(({ id, advance }: { id: number; advance: boolean }) =>
+    request(advance ? 'POST' : 'DELETE', `/leases/${id}/next`));
 
 export function useLoginRequest(code: string) {
   return useQuery({

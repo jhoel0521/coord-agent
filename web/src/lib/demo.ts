@@ -1,13 +1,14 @@
 // Datos de ejemplo para revisar la pantalla sin servidor: ?demo en desarrollo.
 import { ApiError } from './api';
-import type { Board, Card, Decision, Lease, LoginRequest, Station } from './types';
+import type { Board, Card, Decision, HostDetail, HostTask, Lease, LoginRequest, Station } from './types';
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const nextSlot = () => new Date(Math.ceil((Date.now() + 1000) / 1_800_000) * 1_800_000).toISOString();
 
 const station = (s: Partial<Station> & Pick<Station, 'id' | 'host_id' | 'project' | 'section' | 'goal'>): Station => ({
   root: s.project, tool: 'claude-code', provider: 'anthropic', model: 'claude-sonnet', profile: null,
-  branch: 'main', status: 'working', note: null, done: 0, total: 0, reported_at: ago(5), late: false, ...s,
+  branch: 'main', status: 'working', note: null, done: 0, total: 0, reported_at: ago(5), late: false,
+  listening: false, ...s,
 });
 
 const card = (c: Partial<Card> & Pick<Card, 'id' | 'station_id' | 'col' | 'title'>): Card => ({
@@ -21,8 +22,12 @@ const decision = (d: Partial<Decision> & Pick<Decision, 'id' | 'station_id' | 'q
 
 const lease = (l: Partial<Lease> & Pick<Lease, 'id' | 'host_id' | 'station_id' | 'label' | 'status'>): Lease => ({
   sub: null, ram_mb: 4096, cpu: 4, heavy: true, reason: null, position: null, used_mb: null, peak_mb: null,
-  exit_code: null, queued_at: ago(8), started_at: null, ended_at: null, ...l,
+  exit_code: null, queued_at: ago(8), started_at: null, ended_at: null, elapsed_s: null, remaining_s: null,
+  estimate: null, advanced_by: null, ...l,
 });
+
+// Esta prueba empieza justo cuando la persona quiere adelantarla.
+const STARTS = 6;
 
 const board: Board = {
   now: ago(0),
@@ -34,17 +39,17 @@ const board: Board = {
   settings: { project_order: ['demo-tienda', 'demo-anterior'] },
   stations: [
     station({ id: 1, host_id: 1, project: 'demo-app', section: 'backend', goal: 'Resolver todas las issues',
-      done: 12, total: 30, note: 'Corriendo las pruebas de pagos' }),
+      done: 12, total: 30, note: 'Corriendo las pruebas de pagos', listening: true }),
     station({ id: 2, host_id: 2, project: 'demo-app', section: 'frontend', goal: 'Llegar al MVP', tool: 'codex',
       provider: 'openai', model: null, branch: 'pantalla-inicio', done: 3, total: 8, reported_at: ago(52), late: true }),
     station({ id: 3, host_id: 1, project: 'demo-tienda', section: 'catalogo', goal: 'Ordenar la documentación',
-      status: 'blocked', note: 'Falta que usted elija el formato' }),
+      status: 'blocked', note: 'Falta que usted elija el formato', listening: true }),
     station({ id: 4, host_id: 3, project: 'demo-tienda', section: 'pruebas', goal: 'Cubrir los pagos con pruebas',
       status: 'done', done: 10, total: 10, reported_at: ago(190) }),
     station({ id: 5, host_id: 1, project: 'demo-app', section: 'pruebas-e2e', tool: 'opencode', provider: null,
       model: null, profile: 'trabajo', done: 41, total: 45, status: 'waiting',
       goal: 'Que todas las pruebas de punta a punta pasen en Windows y en Linux sin reintentos, incluidas las de pagos y facturas',
-      note: 'Esperando turno: hay otra prueba pesada en marcha en esta PC y la mía necesita cuatro gigas de memoria' }),
+      note: 'Esperando turno: las pruebas en marcha ya reservaron la memoria de esta PC y la mía necesita cuatro gigas' }),
     station({ id: 6, host_id: 1, project: 'demo-web', section: 'sitio', goal: 'Publicar la página de inicio', done: 7,
       total: 9 }),
     station({ id: 7, host_id: 2, project: 'demo-web', section: 'textos', tool: 'gemini', provider: 'google',
@@ -97,27 +102,93 @@ const board: Board = {
       ] }),
   ],
   hosts: [
-    { id: 1, name: 'PC-1', os: 'windows', ram_total_mb: 32768, ram_free_mb: 14200, cpu_threads: 16, cpu_pct: 42,
+    { id: 1, name: 'PC-1', os: 'linux', ram_total_mb: 16384, ram_free_mb: 8200, cpu_threads: 16, cpu_pct: 42,
       temp_c: 61, margin_mb: 3072, max_temp: 85, seen_at: ago(0),
-      credentials: [{ id: 1, tool: 'claude-code', last_used_at: ago(1) }] },
+      credentials: [{ id: 1, tool: 'claude-code', last_used_at: ago(1) }, { id: 4, tool: 'monitor', last_used_at: ago(0) }] },
     { id: 2, name: 'PC-2', os: 'linux', ram_total_mb: 16384, ram_free_mb: 9100, cpu_threads: 8, cpu_pct: 12,
-      temp_c: null, margin_mb: 3072, max_temp: 85, seen_at: ago(20),
-      credentials: [{ id: 2, tool: 'codex', last_used_at: ago(52) }] },
+      temp_c: null, margin_mb: 3072, max_temp: 85, seen_at: ago(2),
+      credentials: [{ id: 2, tool: 'codex', last_used_at: ago(2) }, { id: 5, tool: 'monitor', last_used_at: ago(25) }] },
     { id: 3, name: 'PC-3', os: 'windows', ram_total_mb: 8192, ram_free_mb: 3000, cpu_threads: 4, cpu_pct: 5,
       temp_c: null, margin_mb: 3072, max_temp: 85, seen_at: ago(190),
       credentials: [{ id: 3, tool: 'claude-code', last_used_at: ago(190) }] },
+    { id: 4, name: 'PC-4', os: 'linux', ram_total_mb: null, ram_free_mb: null, cpu_threads: null, cpu_pct: null,
+      temp_c: null, margin_mb: 3072, max_temp: 85, seen_at: null,
+      credentials: [{ id: 6, tool: 'monitor', last_used_at: null }] },
   ],
   leases: [
     lease({ id: 1, host_id: 1, station_id: 1, label: 'php artisan test', status: 'running', used_mb: 2650,
-      peak_mb: 3100, started_at: ago(7) }),
+      peak_mb: 3100, started_at: ago(7), elapsed_s: 420, remaining_s: 250, estimate: 'ok' }),
     lease({ id: 2, host_id: 1, station_id: 5, sub: 'e2e-login', label: 'pnpm test:e2e', status: 'queued',
-      position: 1, reason: 'Hay otra prueba pesada en marcha: php artisan test' }),
+      position: 1, advanced_by: 'agent', reason: 'Falta RAM: pide 4,0 GB y hay 1,9 GB para reservar' }),
     lease({ id: 3, host_id: 1, station_id: 6, label: 'pnpm build', status: 'running', ram_mb: 2048, cpu: 2,
-      heavy: false, used_mb: 900, started_at: ago(2) }),
+      heavy: false, used_mb: 900, started_at: ago(0), elapsed_s: 40, estimate: 'none' }),
     lease({ id: 4, host_id: 2, station_id: 8, label: 'cargo test', status: 'killed', ended_at: ago(40),
       reason: 'La PC se quedó sin RAM' }),
+    lease({ id: 5, host_id: 1, station_id: 3, label: 'pnpm test', status: 'queued', ram_mb: 2048, cpu: 2, heavy: false,
+      position: 2, reason: 'Falta RAM: pide 2,0 GB y hay 0,0 GB para reservar' }),
+    lease({ id: STARTS, host_id: 1, station_id: 6, label: 'pnpm lint', status: 'queued', ram_mb: 1024, cpu: 1, heavy: false,
+      position: 3, reason: 'Falta RAM: pide 1,0 GB y hay 0,0 GB para reservar' }),
+    lease({ id: 7, host_id: 2, station_id: 8, label: 'cargo test --test pagos', status: 'running', ram_mb: 2048, cpu: 2,
+      heavy: false, used_mb: 1500, started_at: ago(12), elapsed_s: 720, estimate: 'past' }),
+    lease({ id: 8, host_id: 2, station_id: 7, label: 'pnpm check', status: 'running', ram_mb: 1024, cpu: 1,
+      heavy: false, used_mb: 700, started_at: ago(75), elapsed_s: 4500, estimate: 'slow' }),
   ],
 };
+
+const task = (group: HostTask['group'], name: string, count: number, ram_mb: number, cpu_pct: number): HostTask =>
+  ({ group, name, count, ram_mb, cpu_pct });
+
+const tasks = [
+  task('tests', 'php', 5, 2650, 18.4), task('tests', 'node', 3, 900, 6.1),
+  task('agents', 'claude', 4, 1840, 3.2), task('agents', 'opencode', 1, 410, 0.4),
+  task('apps', 'firefox', 30, 2310, 7.5), task('apps', 'node', 2, 380, 0),
+  task('apps', 'servicio-de-sincronizacion-de-documentos-con-un-nombre-muy-largo', 1, 96, 0.1),
+  task('system', 'systemd', 2, 24, 0), task('system', 'kworker', 41, 0, 1.3),
+];
+
+// PC-1 informa, PC-2 dejó de informar con un agente activo, PC-3 no tiene monitor y PC-4 todavía no informó.
+// Para ver «Monitor apagado» en Linux, revoque en Ajustes el monitor de PC-2.
+function hostDetail(id: number): HostDetail {
+  const host = board.hosts.find((h) => h.id === id);
+  if (!host) throw new ApiError('Esa PC no existe.', 404);
+  const { credentials, margin_mb, max_temp, ...rest } = host;
+  const monitor = credentials.some((c) => c.tool === 'monitor');
+  const live = monitor && id === 1;
+  const vary = (value: number) => Math.round(value * (0.8 + Math.random() * 0.4) * 10) / 10;
+  if (live) host.cpu_pct = vary(42);
+  return {
+    ...rest, cpu_pct: host.cpu_pct, seen_at: live ? ago(0) : host.seen_at, monitor,
+    tasks_at: live ? ago(0) : monitor && id === 2 ? ago(25) : null,
+    disk_free_mb: live ? 214_000 : null, disk_busy_pct: live ? vary(3) : null,
+    tasks: live ? tasks.map((t) => ({ ...t, ram_mb: Math.round(vary(t.ram_mb)), cpu_pct: vary(t.cpu_pct) })) : [],
+  };
+}
+
+const advanced = [2]; // las adelantadas, en orden
+
+function sortQueue() {
+  const place = (l: Lease) => (l.advanced_by ? advanced.indexOf(l.id) : advanced.length);
+  for (const host of board.hosts) {
+    board.leases.filter((l) => l.host_id === host.id && l.status === 'queued')
+      .sort((a, b) => place(a) - place(b) || a.id - b.id)
+      .forEach((l, i) => { l.position = i + 1; });
+  }
+}
+
+function moveLease(id: number, advance: boolean) {
+  const l = board.leases.find((x) => x.id === id);
+  if (!l) throw new ApiError('Esa prueba no existe.', 404);
+  if (l.id === STARTS && l.status === 'queued') {
+    Object.assign(l, { status: 'running', position: null, reason: null, started_at: ago(0), elapsed_s: 2, estimate: 'none' });
+    sortQueue();
+  }
+  if (l.status !== 'queued') throw new ApiError('Esa prueba ya no está esperando.', 409);
+  if (advance === !!l.advanced_by) return;
+  l.advanced_by = advance ? 'person' : null;
+  if (advance) advanced.push(id);
+  else advanced.splice(advanced.indexOf(id), 1);
+  sortQueue();
+}
 
 // ?demo=vacio: el tablero del primer día.
 const empty = (): Board => ({
@@ -126,10 +197,10 @@ const empty = (): Board => ({
 
 let loggedIn = true;
 
-// Códigos para probar /activar: VENC-0000 venció y NOMB-0000 repite un nombre de PC.
+// Códigos para probar /activar: VENC-0000 venció, NOMB-0000 repite un nombre de PC y MONI-0000 es el monitor.
 function loginRequest(code: string): LoginRequest {
   if (code === 'VENC-0000') throw new ApiError('El código venció. Empiece de nuevo en la terminal.', 410);
-  return { host_name: 'PC-1', os: 'windows', tool: 'claude-code', profile: null, created_at: ago(1),
+  return { host_name: 'PC-1', os: 'linux', tool: code === 'MONI-0000' ? 'monitor' : 'claude-code', profile: null, created_at: ago(1),
     pc: code === 'NOMB-0000' ? 'name_taken' : 'new' };
 }
 
@@ -147,6 +218,7 @@ export async function demoRequest(method: string, path: string, body?: unknown):
     const shown = new URLSearchParams(location.search).get('demo') === 'vacio' ? empty() : board;
     return structuredClone({ ...shown, now: ago(0) });
   }
+  if (route === 'GET hosts') return hostDetail(num);
   if (route === 'GET logins') return loginRequest(decodeURIComponent(id ?? ''));
 
   if (route === 'POST cards') {
@@ -176,6 +248,10 @@ export async function demoRequest(method: string, path: string, body?: unknown):
     board.decisions = board.decisions.filter((d) => d.station_id !== num);
     board.leases = board.leases.filter((l) => l.station_id !== num);
   }
-  if (route === 'DELETE leases') board.leases = board.leases.filter((l) => l.id !== num);
+  if (route.endsWith(' leases') && action === 'next') moveLease(num, method === 'POST');
+  else if (route === 'DELETE leases') {
+    board.leases = board.leases.filter((l) => l.id !== num);
+    sortQueue();
+  }
   return undefined;
 }

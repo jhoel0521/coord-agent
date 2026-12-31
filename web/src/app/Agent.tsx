@@ -1,4 +1,4 @@
-import { ClockAlert } from 'lucide-react';
+import { Clock, ClockAlert, Zap } from 'lucide-react';
 import { LongText } from '../components/LongText';
 import { ProgressBar } from '../components/ProgressBar';
 import { StationStatus, StatusTag } from '../components/Status';
@@ -21,6 +21,7 @@ export function Agent({ station: s, host, tz, now }: { station: Station; host?: 
     s.profile && `perfil ${s.profile}`,
   ].filter(Boolean);
 
+  const Answers = s.listening ? Zap : Clock;
   const late = s.late ? s.reported_at : null;
   const reported = s.reported_at ? `Reportó ${timeAgo(s.reported_at, now)}` : 'Todavía no reportó';
 
@@ -30,6 +31,13 @@ export function Agent({ station: s, host, tz, now }: { station: Station; host?: 
         <p className="text-sm font-semibold">{s.goal}</p>
         <p className="text-xs text-muted">{meta.join(' · ')}</p>
         {s.note && <LongText className="text-xs">{s.note}</LongText>}
+        {/* Un servidor anterior no dice quién escucha. */}
+        {s.listening !== undefined && (
+          <p className="flex gap-1 text-xs text-muted">
+            <Answers aria-hidden className="h-[1lh] w-4 shrink-0" />
+            {s.listening ? 'Recibe respuestas al momento' : 'Verá la respuesta en su próximo reporte o cuando usted le escriba'}
+          </p>
+        )}
       </div>
       <div className="self-center">
         <ProgressBar done={s.done} total={s.total} label={`Avance de ${s.section}: ${s.goal}`} />

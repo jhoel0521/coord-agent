@@ -1,14 +1,16 @@
 import { clsx } from 'clsx';
 import { Cpu, Thermometer, WifiOff } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
 import { LeaseStatus, StatusTag } from '../components/Status';
 import { toast } from '../components/Toast';
-import { useReleaseLease } from '../lib/api';
-import { formatGb, noSignal, osName } from '../lib/format';
-import type { Board, Host, Lease } from '../lib/types';
+import { useAdvanceLease, useReleaseLease } from '../lib/api';
+import { formatGb, leaseTime, noSignal, osName } from '../lib/format';
+import type { Board, Host, Lease, Station } from '../lib/types';
 import { when } from './Agent';
+import { HostDetail } from './HostDetail';
+import { Ram } from './Ram';
 
 export function Hosts({ board, hosts }: { board: Board; hosts: Host[] }) {
   const [releasing, setReleasing] = useState<Lease>();
@@ -53,25 +55,38 @@ function HostPanel({ board, host, onRelease }: { board: Board; host: Host; onRel
   const queued = leases.filter((l) => l.status === 'queued').sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
   const ended = leases.filter((l) => l.ended_at !== null).sort((a, b) => b.ended_at!.localeCompare(a.ended_at!)).slice(0, 3);
   const silent = noSignal(host.seen_at, board.now);
+  const [detail, setDetail] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // La ventana no tiene disparador propio y soltaría el foco.
+  const closeDetail = () => {
+    setDetail(false);
+    setTimeout(() => trigger.current?.focus());
+  };
 
   return (
     <article className="flex min-w-0 flex-col gap-3 rounded-lg border border-hairline bg-surface p-3 [overflow-wrap:anywhere]">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h3 className="text-base font-semibold break-all">{host.name}</h3>
-        <span className="text-xs text-muted">{osName(host.os)}</span>
-        {silent && (
-          <StatusTag tone="warn" icon={WifiOff} label={host.seen_at ? `Sin señales desde ${when(host.seen_at, board.tz, board.now)}` : 'Sin señales todavía'} />
-        )}
-        <span className="ml-auto flex items-center gap-3 text-xs text-muted tabular-nums">
-          {host.cpu_pct !== null && (
-            <span className="inline-flex items-center gap-1"><Cpu aria-hidden className="size-4" />CPU {Math.round(host.cpu_pct)} %</span>
-          )}
-          <span className={clsx('inline-flex items-center gap-1', host.temp_c !== null && host.temp_c >= host.max_temp && 'font-semibold text-danger')}>
-            <Thermometer aria-hidden className="size-4" />
-            {host.temp_c === null ? 'sin sensor' : `${Math.round(host.temp_c)} °C`}
-          </span>
-        </span>
+      <div className="flex items-start gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="text-base font-semibold break-all">{host.name}</h3>
+            <span className="text-xs text-muted">{osName(host.os)}</span>
+            {silent && (
+              <StatusTag tone="warn" icon={WifiOff} label={host.seen_at ? `Sin señales desde ${when(host.seen_at, board.tz, board.now)}` : 'Sin señales todavía'} />
+            )}
+          </div>
+          <p className="flex flex-wrap items-center gap-x-3 text-xs text-muted tabular-nums">
+            {host.cpu_pct !== null && (
+              <span className="inline-flex items-center gap-1"><Cpu aria-hidden className="size-4" />CPU {Math.round(host.cpu_pct)} %</span>
+            )}
+            <span className={clsx('inline-flex items-center gap-1', host.temp_c !== null && host.temp_c >= host.max_temp && 'font-semibold text-danger')}>
+              <Thermometer aria-hidden className="size-4" />
+              {host.temp_c === null ? 'sin sensor' : `${Math.round(host.temp_c)} °C`}
+            </span>
+          </p>
+        </div>
+        <Button ref={trigger} className="shrink-0" aria-label={`Ver detalle de ${host.name}`} onClick={() => setDetail(true)}>Ver detalle</Button>
       </div>
+      {detail && <HostDetail board={board} host={host} onClose={closeDetail} />}
 
       <Ram host={host} running={running} />
 
@@ -79,31 +94,9 @@ function HostPanel({ board, host, onRelease }: { board: Board; host: Host; onRel
         <p className="text-xs text-muted">Sin pruebas en este momento.</p>
       ) : (
         <ul className="divide-y divide-hairline border-t border-hairline">
-          {[...running, ...queued].map((lease) => {
-            const station = board.stations.find((s) => s.id === lease.station_id);
-            return (
-              <li key={lease.id} className="flex flex-col gap-1 py-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <LeaseStatus lease={lease} />
-                  {lease.status === 'queued' && lease.position !== null && (
-                    <span className="text-xs font-semibold tabular-nums">{lease.position}.º en la cola</span>
-                  )}
-                  <Button variant="ghost" onClick={() => onRelease(lease)} className="-my-2 -mr-3 ml-auto" aria-label={`Liberar ${lease.label}`}>Liberar</Button>
-                </div>
-                <p className="font-mono text-data break-all">{lease.label}</p>
-                <p className="text-xs text-muted tabular-nums">
-                  {[station && `${station.project} · ${station.section}`, lease.sub].filter(Boolean).join(' · ')}
-                </p>
-                <p className="text-xs tabular-nums">
-                  {lease.status === 'running'
-                    ? `Reservó ${formatGb(lease.ram_mb)} · usa ${lease.used_mb === null ? '…' : formatGb(lease.used_mb)}`
-                    : `Pide ${formatGb(lease.ram_mb)}`}
-                  {` · ${lease.cpu} ${lease.cpu === 1 ? 'hilo' : 'hilos'}`}
-                  {lease.reason && <span className="block text-warn">{lease.reason}</span>}
-                </p>
-              </li>
-            );
-          })}
+          {[...running, ...queued].map((lease) => (
+            <LeaseRow key={lease.id} lease={lease} station={board.stations.find((s) => s.id === lease.station_id)} onRelease={onRelease} />
+          ))}
         </ul>
       )}
 
@@ -125,37 +118,54 @@ function HostPanel({ board, host, onRelease }: { board: Board; host: Host; onRel
   );
 }
 
-function Ram({ host, running }: { host: Host; running: Lease[] }) {
-  const { ram_total_mb: total, ram_free_mb: free } = host;
-  if (total === null || free === null) return <p className="text-xs text-muted">Todavía sin datos de RAM.</p>;
+function LeaseRow({ lease, station, onRelease }: { lease: Lease; station?: Station; onRelease: (lease: Lease) => void }) {
+  const advance = useAdvanceLease();
+  const row = useRef<HTMLLIElement>(null);
+  const queued = lease.status === 'queued';
+  const time = lease.status === 'running' ? leaseTime(lease) : null;
 
-  const reserved = running.reduce((sum, l) => sum + l.ram_mb, 0);
-  // Lo apartado que las pruebas todavía no usan sale de lo libre.
-  const idle = Math.min(free, running.reduce((sum, l) => sum + Math.max(0, l.ram_mb - (l.used_mb ?? 0)), 0));
-  const share = (mb: number) => ({ width: `${Math.max(0, (mb / total) * 100)}%` });
-  const key = (color: string, label: string, mb: number) => (
-    <span className="inline-flex items-center gap-1">
-      <span aria-hidden className={`size-3 rounded-sm border border-hairline ${color}`} />
-      {label} {formatGb(mb)}
-    </span>
-  );
+  const move = () => {
+    const next = !lease.advanced_by;
+    advance.mutate({ id: lease.id, advance: next }, {
+      onSuccess: () => toast.success(next ? 'Prueba adelantada' : 'Prueba devuelta a la cola'),
+      onError: (e) => toast.error(e.message),
+      // La fila cambia de lugar y suelta el foco; si ya empezó, queda solo «Liberar».
+      onSettled: () => setTimeout(() => {
+        if (document.activeElement === document.body) row.current?.querySelector('button')?.focus();
+      }),
+    });
+  };
 
   return (
-    <div className="flex flex-col gap-1 text-xs tabular-nums">
-      <p><b className="text-sm">{formatGb(free)}</b> libres de {formatGb(total)} · {formatGb(reserved)} reservados</p>
-      <div
-        role="img"
-        aria-label={`RAM: ${formatGb(total - free)} en uso, ${formatGb(idle)} apartados sin usar, ${formatGb(free - idle)} disponibles`}
-        className="flex h-3 overflow-hidden rounded-sm border border-hairline bg-raised"
-      >
-        <div className="bg-ink" style={share(total - free)} />
-        <div className="bg-muted/50" style={share(idle)} />
+    <li ref={row} className="flex flex-col gap-1 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <LeaseStatus lease={lease} />
+        {queued && lease.position !== null && (
+          <span className="text-xs font-semibold tabular-nums">{lease.position}.º en la cola</span>
+        )}
+        <span className="-my-2 -mr-3 ml-auto flex">
+          {/* Un servidor anterior no manda `advanced_by` ni sabe adelantar. */}
+          {queued && lease.advanced_by !== undefined && (
+            <Button variant="ghost" busy={advance.isPending} onClick={move} aria-label={`${lease.advanced_by ? 'Devolver a la cola' : 'Poner primera'}: ${lease.label}`}>
+              {lease.advanced_by ? 'Devolver a la cola' : 'Poner primera'}
+            </Button>
+          )}
+          <Button variant="ghost" onClick={() => onRelease(lease)} aria-label={`Liberar ${lease.label}`}>Liberar</Button>
+        </span>
       </div>
-      <p className="flex flex-wrap gap-x-3 text-muted">
-        {key('bg-ink', 'En uso', total - free)}
-        {key('bg-muted/50', 'Apartada', idle)}
-        {key('bg-raised', 'Disponible', free - idle)}
+      <p className="font-mono text-data break-all">{lease.label}</p>
+      <p className="text-xs text-muted tabular-nums">
+        {[station && `${station.project} · ${station.section}`, lease.sub].filter(Boolean).join(' · ')}
       </p>
-    </div>
+      <p className="text-xs tabular-nums">
+        {lease.status === 'running'
+          ? `Reservó ${formatGb(lease.ram_mb)} · usa ${lease.used_mb === null ? '…' : formatGb(lease.used_mb)}`
+          : `Pide ${formatGb(lease.ram_mb)}`}
+        {` · ${lease.cpu} ${lease.cpu === 1 ? 'hilo' : 'hilos'}`}
+        {time && <span className="block">{time}</span>}
+        {lease.advanced_by && <span className="block">{lease.advanced_by === 'person' ? 'La adelantó usted' : 'La adelantó el agente'}</span>}
+        {lease.reason && <span className="block text-warn">{lease.reason}</span>}
+      </p>
+    </li>
   );
 }
