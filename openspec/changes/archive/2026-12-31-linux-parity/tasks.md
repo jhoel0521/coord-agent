@@ -43,4 +43,4 @@ La persona autorizó compilar y probar en esta PC sin esperar a otras pruebas (2
 - [x] 7.1 `cargo test` completo en `cli/` tres veces seguidas y compilación con Rust 1.97.1; verificar que no hay fallos intermitentes
 - [x] 7.2 Revisar que el código y las pruebas compilan para Windows; verificar con `cargo check --tests` y que la parte de Windows de `job.rs` no cambió
 - [x] 7.3 Binario estático en esta PC, con `HOME` temporal y tablero falso; verificar los puntos 1 a 4 fuera del contenedor y que `~/.coord` sigue sin existir
-- [ ] 7.4 Pruebas de Windows en GitHub Actions, solo cuando la persona autorice el push; verificar que pasan
+- [x] 7.4 Pruebas de Windows en GitHub Actions, solo cuando la persona autorice el push; verificar que pasan

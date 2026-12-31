@@ -21,7 +21,7 @@ Codex, OpenCode y Cursor van después, un cambio por herramienta, cada uno con u
 
 ### Modified Capabilities
 
-- `report-schedule`: un reporte por hora, también cuando la persona está disponible.
+- `report-schedule`: sin cambios por ahora. El reporte solo a las :00 no se programó, porque dependía del ensayo de la tarea 1.1; sigue a las :00 y las :30.
 - `board`: agentes atrasados con el horario nuevo, y quién escucha.
 
 ## Impact

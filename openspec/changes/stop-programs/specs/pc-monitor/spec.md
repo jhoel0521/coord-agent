@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Only names and use leave the PC
-El monitor MUST enviar solo las medidas de la PC; de cada programa y proceso, su nombre, su grupo, su número, desde cuándo corre, su uso de RAM y CPU y, si es de la persona, el nombre de la última carpeta donde trabaja; y de cada contenedor, su nombre, su imagen, su proyecto, su estado y su uso. SHALL NOT enviar los argumentos, las variables de entorno, los títulos de ventana, las rutas ni el contenido de ningún archivo. El tablero SHALL NOT poder cerrar programas de la PC, salvo lo que la persona active y pida según `remote-stop`.
+El monitor MUST enviar solo las medidas de la PC y, de cada programa, proceso y contenedor, cuál es, desde cuándo corre, su proyecto y su uso. SHALL NOT enviar argumentos, variables de entorno, títulos de ventana, rutas ni el contenido de archivos. El tablero SHALL NOT poder cerrar programas de la PC, salvo lo que la persona active y pida según `remote-stop`.
 
 #### Scenario: Secret in a command
 - **WHEN** un programa o un contenedor recibió una clave como argumento o como variable

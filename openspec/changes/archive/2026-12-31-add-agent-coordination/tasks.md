@@ -110,3 +110,7 @@ Las tareas marcadas con [x] de los grupos 1 a 8 se hicieron con la versión PHP 
 ## Workflow follow-up
 
 - Archivar el cambio cuando la persona dé por buena la entrega.
+
+## Cierre del 2026-12-31
+
+La persona pidió archivar. El código está publicado en la 0.4.0. Las casillas sin marcar no se comprobaron: 9.2, 9.4, 9.5, 9.6.

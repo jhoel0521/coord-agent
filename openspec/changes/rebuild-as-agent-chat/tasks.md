@@ -6,8 +6,8 @@ En los grupos 2 y 3, primero una prueba que falle. Las pruebas y compilaciones s
 
 Archivos: `openspec/`.
 
-- [ ] 1.1 Revisar con la persona las tareas abiertas de `add-agent-coordination`, `queue-priority-and-multiple-choice`, `instant-notices` y `pc-monitor`, y archivarlos en ese orden; verificar que `openspec/specs/` tiene sus capacidades y que cada requisito modificado o quitado por este cambio existe ahí con el mismo título
-- [ ] 1.2 Comparar cada requisito modificado con su versión archivada; verificar que no se perdió ningún escenario sin querer y que `openspec validate rebuild-as-agent-chat --strict` pasa
+- [x] 1.1 Revisar con la persona las tareas abiertas de `add-agent-coordination`, `queue-priority-and-multiple-choice`, `instant-notices` y `pc-monitor`, y archivarlos en ese orden; verificar que `openspec/specs/` tiene sus capacidades y que cada requisito modificado o quitado por este cambio existe ahí con el mismo título
+- [x] 1.2 Comparar cada requisito modificado con su versión archivada; verificar que no se perdió ningún escenario sin querer y que `openspec validate rebuild-as-agent-chat --strict` pasa
 
 ## 2. Servidor
 
@@ -30,7 +30,7 @@ Archivos: `cli/src/` (`main.rs`, `board.rs`, `http.rs`, `wait.rs`) y `skill/coor
 - [x] 3.2 Agregar `say` y `decline` según la decisión 5; verificar texto por argumento y por entrada estándar, varios renglones, un reintento sin duplicado y un número que no existe
 - [x] 3.3 Hacer que `coord wait` siga sin preguntas y termine por un mensaje o una tarea, y que `coord` pida dejarla siempre en Claude Code; verificar contra un servidor falso con y sin `inbox`, las 12 horas con el reloj acortado, el cierre de la sesión y, con un agente real, que retoma en 10 segundos o menos
 - [x] 3.4 Actualizar la skill: contestar los mensajes, tomar o rechazar tareas y dejar siempre la espera; verificar, tras compilar `coord` y correr `coord skill install` con una carpeta personal temporal, que un agente real contesta una pregunta y toma una tarea en un tablero local
-- [ ] 3.5 Correr `cargo test` en `cli/`; verificar que pasa y que nada nuevo queda sin compilar en Windows y Mac cuando la persona autorice `ci.yml`
+- [x] 3.5 Correr `cargo test` en `cli/`; verificar que pasa y que nada nuevo queda sin compilar en Windows y Mac cuando la persona autorice `ci.yml`
 
 ## 4. Publicar el servidor y `coord`
 

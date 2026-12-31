@@ -63,6 +63,8 @@ Se descartó avisar desde el servidor cuando el estado pasa a bloqueado: el repo
 
 Sale solo si el ensayo de la tarea 1.1 pasa. Si falla, no se cambia el horario sin volver a preguntarle a la persona; la decisión 3 sale igual.
 
+**No se programó** (2026-12-31): el horario sigue a las :00 y las :30. Lo que sigue describe el plan.
+
 `Clock` usa solo las :00. El modo «disponible» sigue sirviendo para que los avisos suenen dentro de la ventana de silencio. Si la ventana termina a las 08:30, el resumen puede llegar a las 09:00.
 
 ### 5. Quién escucha

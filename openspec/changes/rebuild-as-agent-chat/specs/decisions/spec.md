@@ -13,9 +13,9 @@ La persona MUST poder responder con una opción, con sus palabras o con las dos 
 - **WHEN** la persona elige una opción y envía sin comentar
 - **THEN** el agente recibe solo la opción
 
-#### Scenario: Touch by mistake
+#### Scenario: Answer with one touch
 - **WHEN** la persona toca una opción y todavía no envía
-- **THEN** puede cambiarla y el agente no recibió nada
+- **THEN** queda elegida, puede cambiarla y el agente no recibió nada
 
 #### Scenario: Several options
 - **WHEN** la persona marca dos opciones de una pregunta múltiple y toca «Enviar respuesta»
@@ -47,6 +47,10 @@ El agente MUST registrar qué hizo con la respuesta, o por qué ya no la necesit
 #### Scenario: Question no longer needed
 - **WHEN** el agente cierra una pregunta sin responder porque ya no hace falta
 - **THEN** deja de contar como pendiente y la persona ve el motivo
+
+#### Scenario: Nobody marks it as read
+- **WHEN** el agente aplicó la respuesta y nadie marcó nada como leído
+- **THEN** la decisión no cuenta como pendiente y sigue en el chat
 
 #### Scenario: Weeks later
 - **WHEN** la persona busca una pregunta que respondió hace semanas

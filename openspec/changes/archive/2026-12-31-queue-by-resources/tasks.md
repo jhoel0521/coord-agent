@@ -24,7 +24,7 @@ Archivos: `cli/Cargo.{toml,lock}`, `cli/src/{main,run,lock,board,identity}.rs`, 
 - [x] 2.4 Mirar el espacio en disco; verificar con valores dados: 6 GB no dice nada, 4 GB avisa y corre, 0,5 GB no corre y termina con 75, y sin dato corre
 - [x] 2.5 Agregar `coord next <número>`, y a `coord status` los tiempos y quién adelantó; verificar los textos del diseño, el número en el mensaje de espera y los errores de prueba ajena, ya empezada e inexistente
 - [x] 2.6 Escribir el resumen al terminar; verificar los textos del diseño, el caso sin tablero y el caso sin medida
-- [ ] 2.7 Con permiso, lanzar `comprobaciones`; verificar que pasan Linux, Windows y Mac
+- [x] 2.7 Con permiso, lanzar `comprobaciones`; verificar que pasan Linux, Windows y Mac
 
 ## 3. Web
 
@@ -43,7 +43,11 @@ Archivos: `skill/coord-agent/SKILL.md`, `README.md`, `README.es.md`, `AGENTS.md`
 ## 5. Cierre
 
 - [x] 5.1 Correr seis pruebas reales a la vez en la PC de desarrollo, con un tablero local y algunas que usen más hilos que los pedidos, y adelantar una séptima; verificar que la RAM libre nunca baja de 1 GB, que ninguna se corta y que la adelantada es la siguiente en entrar
-- [ ] 5.2 Con permiso, copiar la base y publicar el servidor; verificar que un `coord` anterior corre una prueba
-- [ ] 5.3 Con permiso, subir los números de versión y publicar `coord`, según `AGENTS.md`; verificar que se descarga
+- [x] 5.2 Con permiso, copiar la base y publicar el servidor; verificar que un `coord` anterior corre una prueba
+- [x] 5.3 Con permiso, subir los números de versión y publicar `coord`, según `AGENTS.md`; verificar que se descarga
 - [ ] 5.4 Con permiso, publicar la web; verificar desde el celular y en producción una prueba adelantada, su tiempo estimado y su resumen
-- [ ] 5.5 Archivar en este orden: `add-agent-coordination`, `queue-priority-and-multiple-choice`, `linux-parity` y este; verificar con `openspec validate` después de cada uno
+- [x] 5.5 Archivar en este orden: `add-agent-coordination`, `queue-priority-and-multiple-choice`, `linux-parity` y este; verificar con `openspec validate` después de cada uno
+
+## Cierre del 2026-12-31
+
+La persona pidió archivar. El código está publicado en la 0.4.0. Las casillas sin marcar no se comprobaron: 5.4.

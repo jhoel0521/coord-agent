@@ -34,6 +34,10 @@ Archivos: `web/src/app/{Hosts,HostDetail,Settings}.tsx`, `web/src/lib/{api,types
 ## 4. Cierre
 
 - [x] 4.1 Escribir en los dos README cómo activarlo y quitarlo, qué se envía, qué no y que por ahora es solo para Linux; verificar que dicen lo mismo
-- [ ] 4.2 Con permiso, copiar la base y publicar el servidor; verificar que el tablero abre y que un `coord` anterior reporta
-- [ ] 4.3 Con permiso, subir los números de versión y publicar `coord`; verificar que se descarga
+- [x] 4.2 Con permiso, copiar la base y publicar el servidor; verificar que el tablero abre y que un `coord` anterior reporta
+- [x] 4.3 Con permiso, subir los números de versión y publicar `coord`; verificar que se descarga
 - [ ] 4.4 Con permiso, publicar la web y activar el monitor en la PC de desarrollo; verificar desde el celular, sin agentes trabajando, y tras cerrar y abrir la sesión, que le toca a la persona
+
+## Cierre del 2026-12-31
+
+La persona pidió archivar. El código está publicado en la 0.4.0. Las casillas sin marcar no se comprobaron: 2.5, 2.6, 4.4.

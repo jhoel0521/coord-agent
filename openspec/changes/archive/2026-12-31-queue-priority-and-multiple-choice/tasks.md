@@ -22,3 +22,7 @@
 - [x] 4.1 Aceptación completa con las imágenes de producción
 - [ ] 4.2 Publicar servidor, web y programa; verificar en producción una pregunta múltiple, el orden entre dos proyectos y que los datos siguen iguales
 - [ ] 4.3 Retirar `turno.sh` de la PC con su cola vacía; verificar una prueba de otro proyecto con el `coord` nuevo
+
+## Cierre del 2026-12-31
+
+La persona pidió archivar. El código está publicado en la 0.4.0. Las casillas sin marcar no se comprobaron: 3.2, 4.2, 4.3.

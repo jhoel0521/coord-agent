@@ -13,7 +13,7 @@ Mientras escucha, el agente SHALL NOT gastar turnos ni escribirle a la persona. 
 - **WHEN** la persona cierra la sesión de un agente que escucha
 - **THEN** la espera termina y la web deja de decir que escucha
 
-#### Scenario: No questions pending
+#### Scenario: Nothing to wait for
 - **WHEN** el agente no tiene preguntas sin aplicar
 - **THEN** sigue escuchando, y un mensaje de la persona lo hace seguir
 

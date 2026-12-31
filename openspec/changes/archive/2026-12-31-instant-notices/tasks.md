@@ -38,6 +38,10 @@ Archivos: `web/src/app/{Agent,Settings}.tsx`, `web/src/lib/{types,demo}.ts`, `RE
 ## 5. Cierre
 
 - [x] 5.1 Correr las comprobaciones de `AGENTS.md` y el `coord` publicado contra el servidor nuevo; verificar que empieza, reporta, pregunta y aplica una respuesta
-- [ ] 5.2 Con permiso, subir los números de versión y la versión fija de `api/Dockerfile`, y publicar el servidor y `coord`; verificar que se descargan
+- [x] 5.2 Con permiso, subir los números de versión y la versión fija de `api/Dockerfile`, y publicar el servidor y `coord`; verificar que se descargan
 - [ ] 5.3 Con permiso, publicar la web; verificar que el próximo reporte cae en punto y en producción que una respuesta desde el celular hace seguir a un agente detenido
-- [ ] 5.4 Archivar antes `add-agent-coordination` y después este; verificar con `openspec validate`
+- [x] 5.4 Archivar antes `add-agent-coordination` y después este; verificar con `openspec validate`
+
+## Cierre del 2026-12-31
+
+La persona pidió archivar. El código está publicado en la 0.4.0. Las casillas sin marcar no se comprobaron: 1.1, 2.3, 3.4, 3.5, 4.1, 4.2, 5.3.
