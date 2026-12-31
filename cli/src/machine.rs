@@ -2,13 +2,13 @@
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
-#[cfg(windows)]
-use std::time::Duration;
 
 use serde::Serialize;
 #[cfg(any(windows, test))]
 use serde_json::Value;
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+
+use crate::os;
 
 /// El `host` del contrato: se serializa tal cual.
 #[derive(Serialize, Clone, Debug)]
@@ -40,7 +40,7 @@ pub struct Sampler(pub System);
 
 impl Sampler {
     pub fn new() -> Self {
-        // En Windows y Linux nunca devuelve error.
+        // En estos tres sistemas nunca devuelve error.
         let mut system = System::new().expect("No se puede medir esta PC");
         // El uso de CPU se calcula entre dos lecturas.
         system.refresh_cpu_usage();
@@ -54,7 +54,7 @@ impl Sampler {
         system.refresh_cpu_usage();
         let cpu_pct = system.global_cpu_usage();
         static SENSOR: Mutex<Sensor> = Mutex::new(Sensor::new());
-        let temp_c = SENSOR.lock().ok().and_then(|mut s| s.accept(read_temp(), cpu_pct));
+        let temp_c = SENSOR.lock().ok().and_then(|mut s| s.accept(os::read_temp(), cpu_pct));
         Host {
             os: std::env::consts::OS.into(),
             ram_total_mb: system.total_memory() / 1_048_576,
@@ -100,11 +100,26 @@ pub fn descends(system: &System, pid: u32, root: u32) -> bool {
     false
 }
 
-/// Los procesos que cumplen `mine`.
+/// Los procesos que cumplen `mine` y no terminaron.
 #[cfg(unix)]
-pub fn pids(system: &mut System, mine: impl Fn(&System, u32) -> bool) -> Vec<u32> {
+pub fn living(system: &mut System, mine: impl Fn(&System, u32) -> bool) -> Vec<u32> {
     refresh_processes(system);
-    system.processes().keys().map(|p| p.as_u32()).filter(|p| mine(system, *p)).collect()
+    system
+        .processes()
+        .iter()
+        .filter(|(_, p)| p.status() != sysinfo::ProcessStatus::Zombie)
+        .map(|(pid, _)| pid.as_u32())
+        .filter(|pid| mine(system, *pid))
+        .collect()
+}
+
+/// Cuándo empezó un proceso, por el reloj de la PC.
+#[cfg(not(target_os = "linux"))]
+pub fn start_time(pid: u32) -> Option<u64> {
+    let mut system = System::new().ok()?;
+    let pid = sysinfo::Pid::from_u32(pid);
+    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+    Some(system.process(pid)?.start_time())
 }
 
 /// Suma la RAM de los procesos que cumplen `mine`.
@@ -114,7 +129,7 @@ pub fn used_mb(system: &mut System, mine: impl Fn(&System, u32) -> bool) -> u64 
         .processes()
         .iter()
         .filter(|(pid, _)| mine(system, pid.as_u32()))
-        .map(|(_, process)| process.memory())
+        .map(|(pid, process)| os::proportional(pid.as_u32()).unwrap_or_else(|| process.memory()))
         .sum();
     bytes / 1_048_576
 }
@@ -151,32 +166,16 @@ impl Sensor {
     }
 }
 
-/// En Windows solo sirve LibreHardwareMonitor, si está abierto.
-#[cfg(windows)]
-fn read_temp() -> Option<f32> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_millis(300)))
-        // `localhost` por IPv6 agotaría el tiempo antes de probar IPv4.
-        .ip_family(ureq::config::IpFamily::Ipv4Only)
-        .proxy(None)
-        .build()
-        .into();
-    let text = agent.get("http://localhost:8085/data.json").call().ok()?.body_mut().read_to_string();
-    libre_hardware_temp(&serde_json::from_str(&text.ok()?).ok()?)
+/// La mayor de la CPU. Algunos Ryzen suman de 10 a 27 °C a `Tctl`; si hay `Tdie`, esa es la real.
+#[cfg(any(target_os = "linux", test))]
+pub fn cpu_temp<'a>(sensors: impl Iterator<Item = (&'a str, f32)>) -> Option<f32> {
+    let cpu: Vec<_> = sensors.filter(|(label, t)| is_cpu_sensor(label) && t.is_finite()).collect();
+    let has = |label: &str, name: &str| label.to_ascii_lowercase().contains(name);
+    let real = cpu.iter().any(|(label, _)| has(label, "tdie"));
+    cpu.iter().filter(|(label, _)| !(real && has(label, "tctl"))).map(|(_, t)| *t).reduce(f32::max)
 }
 
-#[cfg(not(windows))]
-fn read_temp() -> Option<f32> {
-    let components = sysinfo::Components::new_with_refreshed_list().ok()?;
-    components
-        .iter()
-        .filter(|c| is_cpu_sensor(c.label()))
-        .filter_map(|c| c.temperature())
-        .filter(|t| t.is_finite())
-        .reduce(f32::max)
-}
-
-#[cfg(any(not(windows), test))]
+#[cfg(any(target_os = "linux", test))]
 fn is_cpu_sensor(label: &str) -> bool {
     let label = label.to_ascii_lowercase();
     ["coretemp", "k10temp", "zenpower", "cpu", "tctl", "package"].iter().any(|n| label.contains(n))
@@ -184,7 +183,7 @@ fn is_cpu_sensor(label: &str) -> bool {
 
 /// La temperatura de la CPU en el `data.json` de LibreHardwareMonitor: la mayor de sus sensores.
 #[cfg(any(windows, test))]
-fn libre_hardware_temp(tree: &Value) -> Option<f32> {
+pub fn libre_hardware_temp(tree: &Value) -> Option<f32> {
     fn walk(node: &Value, in_cpu: bool, in_temps: bool, found: &mut Vec<f32>) {
         let text = node["Text"].as_str().unwrap_or_default();
         let in_cpu = in_cpu || node["ImageURL"].as_str().is_some_and(|url| url.ends_with("cpu.png"));
@@ -260,6 +259,15 @@ mod tests {
         assert_eq!(libre_hardware_temp(&tree(vec![gpu.clone(), cpu])), Some(63.0));
         assert_eq!(libre_hardware_temp(&tree(vec![gpu])), None);
         assert_eq!(libre_hardware_temp(&json!({})), None);
+    }
+
+    #[test]
+    fn reads_the_real_cpu_temperature() {
+        let temp = |sensors: &[(&'static str, f32)]| cpu_temp(sensors.iter().copied());
+        assert_eq!(temp(&[("k10temp Tctl", 90.0), ("k10temp Tdie", 63.0), ("nvme Composite", 70.0)]), Some(63.0));
+        assert_eq!(temp(&[("k10temp Tctl", 46.5), ("amdgpu edge", 80.0)]), Some(46.5));
+        assert_eq!(temp(&[("coretemp Package id 0", 61.0), ("coretemp Core 0", 58.0)]), Some(61.0));
+        assert_eq!(temp(&[("acpitz temp1", 20.0), ("spd5118 temp1", 40.0)]), None);
     }
 
     #[test]

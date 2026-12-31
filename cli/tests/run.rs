@@ -1,8 +1,9 @@
 //! `coord run` contra un tablero falso. La poca RAM siempre se simula.
 
+mod support;
+
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -10,62 +11,19 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use support::{Log, bodies, no_server, server};
+
+#[cfg(target_os = "linux")]
+#[path = "run/linux.rs"]
+mod linux;
+#[cfg(target_os = "macos")]
+#[path = "run/macos.rs"]
+mod macos;
+#[cfg(unix)]
+#[path = "run/unix.rs"]
+mod unix;
 
 const BEAT_MS: u64 = 150;
-
-/// Lo que llegó al servidor: la ruta y el cuerpo.
-type Log = Arc<Mutex<Vec<(String, Value)>>>;
-
-/// Responde con lo que diga `answer`, que recibe la ruta y cuántas veces se pidió antes.
-fn server(answer: impl Fn(&str, usize) -> (u16, Value) + Send + Sync + 'static) -> (String, Log) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let log: Log = Default::default();
-    let (seen, answer) = (log.clone(), Arc::new(answer));
-    thread::spawn(move || {
-        for stream in listener.incoming() {
-            let (seen, answer) = (seen.clone(), answer.clone());
-            thread::spawn(move || {
-                let mut stream = stream.unwrap();
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let (mut path, mut length) = (String::new(), 0);
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                        return;
-                    }
-                    if path.is_empty() {
-                        path = line.split(' ').nth(1).unwrap_or_default().to_string();
-                    }
-                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = value.trim().parse().unwrap();
-                    }
-                    if line.trim().is_empty() {
-                        break;
-                    }
-                }
-                let mut body = vec![0; length];
-                if reader.read_exact(&mut body).is_err() {
-                    return;
-                }
-                let before = {
-                    let mut seen = seen.lock().unwrap();
-                    let before = seen.iter().filter(|(p, _)| *p == path).count();
-                    seen.push((path.clone(), serde_json::from_slice(&body).unwrap_or_default()));
-                    before
-                };
-                let (status, body) = answer(&path, before);
-                let body = body.to_string();
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-            });
-        }
-    });
-    (url, log)
-}
 
 const RESERVE: &str = "/api/v1/leases";
 const BEAT: &str = "/api/v1/leases/9/beat";
@@ -82,16 +40,6 @@ fn grants() -> (String, Log) {
         BEAT => (200, state("running", false)),
         _ => (200, json!({})),
     })
-}
-
-/// Una dirección donde nadie escucha.
-fn no_server() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    format!("http://{}", listener.local_addr().unwrap())
-}
-
-fn bodies(log: &Log, path: &str) -> Vec<Value> {
-    log.lock().unwrap().iter().filter(|(p, _)| p == path).map(|(_, b)| b.clone()).collect()
 }
 
 /// Una PC de mentira: `COORD_HOME` propio y la RAM libre que se quiera.
@@ -227,21 +175,27 @@ fn sleeps(ms: u64) -> String {
     format!("setTimeout(()=>{{}},{ms})")
 }
 
-/// Anota su número de proceso en el archivo y sigue 30 segundos.
-const STAYS: &str = "require('fs').writeFileSync(process.argv[1],String(process.pid));setTimeout(()=>{},30000)";
+/// Anota su número de proceso en el archivo y sigue 60 segundos.
+const STAYS: &str = "require('fs').writeFileSync(process.argv[1],String(process.pid));setTimeout(()=>{},60000)";
 
 /// El hijo lanza un nieto directo y otro que queda huérfano; todos anotan su número.
 /// Van `detached` porque `node` ya mata por su cuenta a los que no lo son.
 const TREE: &str = "
 const {spawn} = require('child_process'), fs = require('fs'), out = process.argv[1];
-const wait = () => spawn(process.execPath, ['-e', 'setTimeout(()=>{},30000)'], {stdio: 'ignore', detached: true});
+const wait = () => spawn(process.execPath, ['-e', 'setTimeout(()=>{},60000)'], {stdio: 'ignore', detached: true});
 const note = pid => fs.appendFileSync(out, pid + '\\n');
 note(process.pid);
 note(wait().pid);
-const mid = `const g=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},30000)'],{stdio:'ignore',detached:true});require('fs').appendFileSync(process.argv[1],g.pid+'\\\\n');g.unref();process.exit(0)`;
+const mid = `const g=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{stdio:'ignore',detached:true});require('fs').appendFileSync(process.argv[1],g.pid+'\\\\n');g.unref();process.exit(0)`;
 spawn(process.execPath, ['-e', mid, out], {stdio: 'ignore'});
-setTimeout(() => {}, 30000);
+setTimeout(() => {}, 60000);
 ";
+
+/// Cuántos de los procesos de `TREE` tiene que cerrar `coord`. En Mac puede escaparse el huérfano,
+/// que se separó antes de que `coord` lo viera.
+fn known() -> usize {
+    if cfg!(target_os = "macos") { 2 } else { 3 }
+}
 
 fn until(what: &str, mut ready: impl FnMut() -> bool) {
     let start = Instant::now();
@@ -292,7 +246,7 @@ fn waits_its_turn_and_then_runs() {
     let pc = Pc::new("queue", &url);
     let done = pc.run(&["--ram", "100M", "--", "node", "-e", "console.log('paso')"]);
     assert_eq!((done.code, done.out.as_str()), (0, "paso\n"), "{}", done.err);
-    let line = "coord: en cola, lugar 1: faltan 512 MB de RAM";
+    let line = "coord: en cola, lugar 1 (número 9): faltan 512 MB de RAM";
     assert_eq!(done.err.matches(line).count(), 1, "{}", done.err);
     assert!(bodies(&log, BEAT).len() >= 3);
     assert!(bodies(&log, BEAT)[0]["used_mb"].is_u64());
@@ -356,14 +310,16 @@ fn server_cuts_the_test() {
     });
     let pc = Pc::new("kill", &url);
     let pids = pc.path("pids");
-    let done = pc.run(&["--ram", "1M", "--", "node", "-e", STAYS, &pids]);
+    // Con 50 MB propios: el programa `node` se comparte con las otras pruebas.
+    let script = format!("globalThis.data=Buffer.alloc(50<<20,1);{STAYS}");
+    let done = pc.run(&["--ram", "1M", "--", "node", "-e", &script, &pids]);
     assert_eq!(done.code, 137, "{}", done.err);
     assert!(done.err.contains("reservó 1 MB y usaba "), "{}", done.err);
     assert_eq!(alive(&read_pids(&pids)), 0);
     let end = &bodies(&log, END)[0];
     assert_eq!(end["outcome"], "killed");
-    // `coord` más `node` pasan de 10 MB: la medida incluye a los descendientes.
-    assert!(end["peak_mb"].as_u64().unwrap() > 20, "{end}");
+    // La medida incluye a los descendientes.
+    assert!(end["peak_mb"].as_u64().unwrap() > 50, "{end}");
 }
 
 #[test]
@@ -532,18 +488,18 @@ fn killing_coord_kills_everything() {
     let file = pc.path("pids");
     let mut running = pc.start(&["--ram", "100M", "--", "node", "-e", TREE, &file]);
     until("los tres procesos", || read_pids(&file).len() == 3);
-    let pids = read_pids(&file);
-    // El nieto huérfano, el nieto directo y el hijo.
+    let mut pids = read_pids(&file);
+    // El hijo, el nieto directo y el nieto huérfano.
     assert_eq!(alive(&pids), 3);
+    #[cfg(unix)]
+    let _cleanup = unix::Cleanup(pids.clone());
+    pids.truncate(known());
+    // En Mac se los busca cada medio segundo.
+    thread::sleep(Duration::from_millis(1000));
     running.child.kill().unwrap();
-    if cfg!(windows) {
-        until("que mueran todos", || alive(&pids) == 0);
-    } else {
-        // En Linux, ante SIGKILL `coord` no puede hacer nada: es un límite conocido.
-        for pid in pids {
-            let _ = Command::new("kill").arg("-9").arg(pid.to_string()).status();
-        }
-    }
+    let start = Instant::now();
+    until("que mueran todos", || alive(&pids) == 0);
+    assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
 }
 
 /// Lo que llega cuando la persona o la herramienta interrumpen a `coord`.
@@ -604,6 +560,64 @@ fn long_test(pc: &Pc) -> Vec<String> {
         assert_eq!(line.contains("Pártala"), minutes >= 30, "{line}");
     }
     notices
+}
+
+#[test]
+fn two_heavy_ones_with_a_place_run_together() {
+    let (url, _) = grants();
+    let pc = Pc::new("heavy", &url);
+    let start = |name: &str| {
+        let file = pc.path(name);
+        let script = format!("require('fs').writeFileSync({file:?},'');setTimeout(()=>{{}},60000)");
+        pc.start(&["--ram", "8G", "--cpu", "64", "--", "node", "-e", &script])
+    };
+    let mut both = [start("a"), start("b")];
+    until("las dos en marcha", || ["a", "b"].iter().all(|n| pc.0.join(n).exists()));
+    for running in &mut both {
+        assert!(running.child.try_wait().unwrap().is_none());
+        running.child.kill().unwrap();
+        running.child.wait().unwrap();
+    }
+}
+
+#[test]
+fn looks_at_the_disk_before_running() {
+    let (url, log) = grants();
+    let pc = Pc::new("disk", &url);
+    let with = |free: &str| {
+        let mut command = pc.command(&["--ram", "1G", "--", "node", "-e", "console.log('corrió')"]);
+        Running::new(command.env("COORD_SIM_DISK_MB", free).spawn().unwrap()).finish()
+    };
+    let enough = with("6144");
+    assert!(enough.code == 0 && !enough.err.contains("disco"), "{}", enough.err);
+    let little = with("4096");
+    assert!(little.code == 0 && little.out.contains("corrió"), "{}", little.err);
+    assert_eq!(little.err.matches("quedan 4,0 GB libres").count(), 1, "{}", little.err);
+    let reserved = bodies(&log, RESERVE).len();
+    let none = with("512");
+    assert!(none.code == 75 && none.out.is_empty(), "{} {}", none.code, none.err);
+    assert!(none.err.contains("quedan 0,5 GB libres"), "{}", none.err);
+    assert_eq!(bodies(&log, RESERVE).len(), reserved, "sin espacio no pide lugar");
+}
+
+#[test]
+fn sends_the_key_and_says_how_much_it_used() {
+    let (url, log) = server(|path, _| match path {
+        RESERVE => (201, state("running", false)),
+        BEAT => (200, state("running", false)),
+        _ => (200, json!({ "suggested_mb": 512 })),
+    });
+    let pc = Pc::new("summary", &url);
+    let script = sleeps(1500);
+    let done = pc.run(&["--ram", "4G", "--", "node", "-e", &script]);
+    assert!(done.err.contains("de los 4,0 GB que pidió (sin contar Docker); la próxima vez puede pedir 0,5 GB"), "{}", done.err);
+    pc.run(&["--ram", "1G", "--label", "otro", "--", "node", "-e", &script]);
+    pc.run(&["--ram", "4G", "--", "node", "-e", "0"]);
+    let keys: Vec<_> = bodies(&log, RESERVE).iter().map(|b| b["command_key"].as_str().unwrap().to_string()).collect();
+    assert!(keys[0].len() == 64 && keys[0] == keys[1] && keys[0] != keys[2], "{keys:?}");
+
+    let alone = Pc::new("summary-alone", &no_server()).run(&["--ram", "4G", "--", "node", "-e", &script]);
+    assert!(alone.err.contains("(sin contar Docker)") && !alone.err.contains("la próxima vez"), "{}", alone.err);
 }
 
 #[test]

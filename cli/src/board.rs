@@ -11,10 +11,11 @@ use serde_json::{Value, json};
 use crate::config::{self, Session};
 use crate::http::{self, Failure};
 use crate::identity::{self, Context, Who};
-use crate::{StartArgs, machine};
+use crate::{StartArgs, machine, wait};
 
 /// Minutos sin señales para tomar un puesto del que no se conoce el proceso.
 const ABANDONED: i64 = 75 * 60;
+pub const NO_SESSION: &str = "Falta correr «coord start»";
 
 pub fn start(args: StartArgs) -> i32 {
     show(|ctx| start_in(ctx, &args))
@@ -34,6 +35,10 @@ pub fn answers() -> i32 {
 
 pub fn applied(id: &str, result: &str) -> i32 {
     show(|ctx| applied_in(ctx, id, result))
+}
+
+pub fn next(number: u64) -> i32 {
+    show(|ctx| next_in(ctx, number))
 }
 
 pub fn status() -> i32 {
@@ -145,6 +150,7 @@ fn start_in(ctx: &Context, args: &StartArgs) -> Result<String> {
     out += &schedule(&answer);
     out += &remember_answers(&mut session, &answer["answers"]);
     config::save_session_in(&ctx.home, &id, &session)?;
+    out += &hint(ctx, &session.who);
     Ok(out)
 }
 
@@ -188,20 +194,26 @@ fn report_in(ctx: &Context, input: &Value) -> Result<String> {
         writeln!(out, "Tarjetas importantes que la persona no leyó: {unread}")?;
     }
     out += &with_session(ctx, &id, |s| remember_answers(s, &answer["answers"]))?;
+    out += &hint(ctx, &ctx.current()?);
     Ok(out)
 }
 
 fn ask_in(ctx: &Context, input: &Value) -> Result<String> {
     let mut body = input.clone();
-    prepare(ctx, &mut body)?;
+    let session = prepare(ctx, &mut body)?;
     let answer = request(ctx, "/api/v1/decisions", Some(&body))?;
     let id = &answer["id"];
     Ok(match answer["status"].as_str() {
         Some("answered") => format!("La pregunta {id} ya tiene respuesta. Véala con: coord answers"),
         Some("applied") => format!("La pregunta {id} ya se respondió y se aplicó."),
-        _ => format!(
-            "Pregunta dejada (id {id}). No espere: siga con lo que no depende de ella. La respuesta llega con su próximo reporte o con: coord answers"
-        ),
+        _ => {
+            let arrives = match listener(ctx, &session) {
+                Listener::Live => "La respuesta le llega al momento.",
+                Listener::Missing => wait::HINT.trim_end(),
+                Listener::Impossible => "La respuesta llega con su próximo reporte, cuando la persona le escriba o con: coord answers",
+            };
+            format!("Pregunta dejada (id {id}). No espere: siga con lo que no depende de ella. {arrives}")
+        }
     })
 }
 
@@ -209,8 +221,42 @@ fn answers_in(ctx: &Context) -> Result<String> {
     let mut body = json!({});
     let id = prepare(ctx, &mut body)?;
     let answer = request(ctx, "/api/v1/answers", Some(&body))?;
-    let out = with_session(ctx, &id, |s| remember_answers(s, &answer["answers"]))?;
-    Ok(if out.is_empty() { "No hay respuestas por aplicar.".into() } else { out })
+    let mut out = with_session(ctx, &id, |s| remember_answers(s, &answer["answers"]))?;
+    if out.is_empty() {
+        out = "No hay respuestas por aplicar.\n".into();
+    }
+    if answer["pending"].as_u64() > Some(0) && listener(ctx, &id) == Listener::Missing {
+        out += wait::HINT;
+    }
+    Ok(out)
+}
+
+#[derive(PartialEq)]
+enum Listener {
+    Live,
+    Missing,
+    /// Solo Claude Code retoma el trabajo cuando termina un programa.
+    Impossible,
+}
+
+fn listener(ctx: &Context, session: &str) -> Listener {
+    if ctx.process().is_none() {
+        Listener::Impossible
+    } else if wait::is_live(ctx, session) {
+        Listener::Live
+    } else {
+        Listener::Missing
+    }
+}
+
+/// Pide dejar `coord wait` si hay preguntas sin aplicar y nadie escucha. Si el tablero no
+/// contesta esto, lo principal ya salió bien.
+fn hint(ctx: &Context, who: &Who) -> String {
+    if listener(ctx, &who.session) != Listener::Missing {
+        return String::new();
+    }
+    let answer = request(ctx, "/api/v1/answers", Some(&json!({ "who": who }))).unwrap_or_default();
+    if answer["pending"].as_u64() > Some(0) { wait::HINT.into() } else { String::new() }
 }
 
 fn applied_in(ctx: &Context, decision: &str, result: &str) -> Result<String> {
@@ -231,6 +277,39 @@ fn applied_in(ctx: &Context, decision: &str, result: &str) -> Result<String> {
     Ok(format!("Registrado en la pregunta {number}."))
 }
 
+fn next_in(ctx: &Context, number: u64) -> Result<String> {
+    let mut body = json!({});
+    prepare(ctx, &mut body)?;
+    let answer = request(ctx, &format!("/api/v1/leases/{number}/next"), Some(&body))?;
+    Ok(match (answer["status"].as_str(), answer["position"].as_u64()) {
+        (Some("running"), _) => format!("La prueba {number} ya tiene lugar."),
+        (_, Some(position)) => format!("La prueba {number} quedó adelantada, en el lugar {position}."),
+        _ => format!("La prueba {number} quedó adelantada."),
+    })
+}
+
+/// Cuánto lleva y cuánto le falta. Un tablero anterior no lo dice.
+fn timing(lease: &Value) -> String {
+    let minutes = |seconds: u64| match seconds.div_ceil(60) {
+        0 | 1 => "1 min".to_string(),
+        n => format!("{n} min"),
+    };
+    let left = match lease["estimate"].as_str() {
+        Some("ok") => match lease["remaining_s"].as_u64() {
+            Some(left) => format!("le faltan unos {}", minutes(left)),
+            None => return String::new(),
+        },
+        Some("past") => "debería terminar pronto".into(),
+        Some("slow") => "tarda más de lo normal".into(),
+        Some("none") => "tiempo restante: sin datos todavía".into(),
+        _ => return String::new(),
+    };
+    match lease["elapsed_s"].as_u64() {
+        Some(elapsed) => format!("; lleva {}, {left}", minutes(elapsed)),
+        None => format!("; {left}"),
+    }
+}
+
 /// Agrega `who` y devuelve el identificador de la sesión.
 fn prepare(ctx: &Context, body: &mut Value) -> Result<String> {
     let who = ctx.current()?;
@@ -241,7 +320,7 @@ fn prepare(ctx: &Context, body: &mut Value) -> Result<String> {
 }
 
 fn with_session(ctx: &Context, id: &str, change: impl FnOnce(&mut Session) -> String) -> Result<String> {
-    let mut session = config::load_session_in(&ctx.home, id)?.context("Falta correr «coord start»")?;
+    let mut session = config::load_session_in(&ctx.home, id)?.context(NO_SESSION)?;
     let out = change(&mut session);
     config::save_session_in(&ctx.home, id, &session)?;
     Ok(out)
@@ -338,13 +417,21 @@ fn status_in(ctx: &Context) -> Result<String> {
             if let Some(sub) = lease["sub"].as_str() {
                 write!(name, " ({sub})")?;
             }
+            if lease["id"].is_u64() {
+                write!(name, " [número {}]", lease["id"])?;
+            }
+            let advanced = match lease["advanced_by"].as_str() {
+                Some("person") => "; la adelantó la persona",
+                Some("agent") => "; la adelantó el agente",
+                _ => "",
+            };
             let ram = gb(lease["ram_mb"].as_u64().unwrap_or(0));
             if state == "running" {
-                let used = lease["used_mb"].as_u64().map(gb).unwrap_or_else(|| "sin medir".into());
-                writeln!(out, "  {name}: {ram} reservados, {used} usados")?;
+                let used = lease["used_mb"].as_u64().map_or("uso sin medir todavía".into(), |mb| gb(mb) + " usados");
+                writeln!(out, "  {name}: {ram} reservados, {used}{}", timing(lease))?;
             } else {
                 let position = lease["position"].as_u64().map_or_else(|| "-".into(), |p| p.to_string());
-                writeln!(out, "  {position}. {name}: {ram} — {}", text(&lease["reason"]))?;
+                writeln!(out, "  {position}. {name}: {ram} — {}{advanced}", text(&lease["reason"]))?;
             }
         }
     }
@@ -388,13 +475,13 @@ fn by_project(stations: &[Value]) -> String {
 fn schedule(answer: &Value) -> String {
     let next = answer["next_report_at"].as_str().and_then(epoch).map(local_time);
     let available = answer["human"]["available"].as_bool().unwrap_or(true);
-    let (every, person) = if available {
-        ("cada 30 minutos", "la persona está disponible")
+    let person = if available {
+        "la persona está disponible"
     } else {
-        ("cada hora", "la persona no está disponible: siga con lo que no depende de una respuesta")
+        "la persona no está disponible: siga con lo que no depende de una respuesta"
     };
     match next {
-        Some(next) => format!("Próximo reporte: {next} ({every}; {person})\n"),
+        Some(next) => format!("Próximo reporte: {next} ({person})\n"),
         None => String::new(),
     }
 }
@@ -483,7 +570,7 @@ fn epoch(iso: &str) -> Option<i64> {
 }
 
 /// Hora de la PC, como `15:30`.
-fn local_time(epoch: i64) -> String {
+pub fn local_time(epoch: i64) -> String {
     let (hour, minute) = local_hour_minute(epoch);
     format!("{hour:02}:{minute:02}")
 }
@@ -585,7 +672,7 @@ mod tests {
         assert_eq!(request["who"]["session"], "abc");
         assert_eq!(request["provider"], "anthropic");
         assert!(request["host"]["ram_total_mb"].as_u64().unwrap() > 0);
-        for part in ["demo-app · backend", "Avance: 3 de 10", "cada 30 minutos", "[12] ¿Cuál base?", "Respuesta: SQLite"] {
+        for part in ["demo-app · backend", "Avance: 3 de 10", "Próximo reporte: ", "[12] ¿Cuál base?", "Respuesta: SQLite"] {
             assert!(out.contains(part), "{part}: {out}");
         }
         let saved = config::load_session_in(&ctx.home, "abc").unwrap().unwrap();
@@ -701,7 +788,7 @@ mod tests {
         assert_eq!(request["who"]["section"], "backend");
         assert_eq!(request["status"], "working");
         assert!(request["host"]["cpu_threads"].as_u64().unwrap() > 0);
-        assert!(out.contains("cada hora") && out.contains("no leyó: 2"), "{out}");
+        assert!(out.contains("no está disponible") && out.contains("no leyó: 2"), "{out}");
         clean(ctx);
     }
 
@@ -757,6 +844,63 @@ mod tests {
         }
         assert_eq!(out.matches("Proyecto ").count(), 1, "{out}");
         assert_eq!(out.matches("carpeta:").count(), 1, "{out}");
+        clean(ctx);
+    }
+
+    #[test]
+    fn status_tells_the_times_and_who_advanced() {
+        let lease = |extra: Value| {
+            let mut lease = json!({"id": 7, "status": "running", "label": "pruebas", "ram_mb": 1024, "used_mb": 512, "elapsed_s": 120});
+            lease.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            lease
+        };
+        let queued = json!({"status": "queued", "reason": "Falta RAM", "position": 1});
+        let with = |who: &str| {
+            let mut lease = lease(queued.clone());
+            lease["advanced_by"] = who.into();
+            lease
+        };
+        let status = json!({ "stations": [], "leases": [
+            lease(json!({"estimate": "ok", "remaining_s": 230})),
+            lease(json!({"estimate": "past"})),
+            lease(json!({"estimate": "slow"})),
+            lease(json!({"estimate": "none"})),
+            lease(json!({})),
+            with("person"), with("agent"), with("returned"),
+        ]})
+        .to_string();
+        let (ctx, server) = started("times", &[(200, &status)]);
+        let out = status_in(&ctx).unwrap();
+        server.join().unwrap();
+        let start = "  pruebas [número 7]: 1.0 GB reservados, 0.5 GB usados";
+        for part in [
+            format!("{start}; lleva 2 min, le faltan unos 4 min\n"),
+            format!("{start}; lleva 2 min, debería terminar pronto\n"),
+            format!("{start}; lleva 2 min, tarda más de lo normal\n"),
+            format!("{start}; lleva 2 min, tiempo restante: sin datos todavía\n"),
+            format!("{start}\n"),
+            "  1. pruebas [número 7]: 1.0 GB — Falta RAM; la adelantó la persona\n".into(),
+            "Falta RAM; la adelantó el agente\n".into(),
+            "Falta RAM\n".into(),
+        ] {
+            assert!(out.contains(&part), "{part}: {out}");
+        }
+        clean(ctx);
+    }
+
+    #[test]
+    fn next_moves_one_or_says_why_not() {
+        let (ctx, server) = started("next", &[
+            (200, r#"{"id":7,"status":"queued","position":1}"#),
+            (404, r#"{"message":"Esa prueba no es suya."}"#),
+            (409, r#"{"message":"Esa prueba ya no está esperando."}"#),
+        ]);
+        assert_eq!(next_in(&ctx, 7).unwrap(), "La prueba 7 quedó adelantada, en el lugar 1.");
+        assert_eq!(next_in(&ctx, 8).unwrap_err().to_string(), "Esa prueba no es suya.");
+        assert_eq!(next_in(&ctx, 9).unwrap_err().to_string(), "Esa prueba ya no está esperando.");
+        let requests = server.join().unwrap();
+        assert!(requests[0].contains("/api/v1/leases/7/next"), "{}", requests[0]);
+        assert_eq!(body(&requests[0])["who"]["session"], "abc");
         clean(ctx);
     }
 

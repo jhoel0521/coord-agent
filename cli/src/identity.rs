@@ -6,10 +6,8 @@ use std::process::Command;
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sysinfo::{Pid, ProcessesToUpdate, System};
 
-use crate::config;
-use crate::{http, machine};
+use crate::{config, http, machine, os};
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Who {
@@ -40,7 +38,7 @@ impl Context {
             home: config::dir()?,
             cwd: std::env::current_dir().context("No se pudo leer la carpeta actual")?,
             env: Box::new(env),
-            start_time: Box::new(process_start_time),
+            start_time: Box::new(os::process_start_time),
         })
     }
 
@@ -50,10 +48,8 @@ impl Context {
 
     /// La herramienta del entorno o, si no lo dice, la única conectada.
     pub fn tool(&self) -> Option<String> {
-        tool_from(&*self.env).or_else(|| {
-            let mut tools = config::load_in(&self.home).ok()?.credentials.into_keys();
-            tools.next().filter(|_| tools.next().is_none())
-        })
+        tool_from(&*self.env)
+            .or_else(|| config::load_in(&self.home).ok()?.only_tool().map(String::from))
     }
 
     /// Proceso de la sesión y su hora de inicio. Solo Claude Code lo dice.
@@ -177,13 +173,6 @@ fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-pub(crate) fn process_start_time(pid: u32) -> Option<u64> {
-    let mut system = System::new().ok()?;
-    let pid = Pid::from_u32(pid);
-    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
-    Some(system.process(pid)?.start_time())
-}
-
 /// Herramienta que corre `coord`, si el entorno lo dice.
 pub fn tool() -> Option<String> {
     tool_from(&env)
@@ -236,6 +225,26 @@ fn normalize(path: &Path) -> String {
     }
 }
 
+/// La huella de un comando y de la carpeta donde corre, para reconocerlo la próxima vez. La carpeta
+/// se cuenta desde la raíz del *worktree*: así es la misma en todos.
+pub fn command_key(command: &[std::ffi::OsString]) -> Option<String> {
+    Some(command_key_in(&std::env::current_dir().ok()?, command))
+}
+
+fn command_key_in(cwd: &Path, command: &[std::ffi::OsString]) -> String {
+    use sha2::{Digest, Sha256};
+    let here = normalize(cwd);
+    let root = git(cwd, &["rev-parse", "--show-toplevel"]).map(|root| normalize(Path::new(&root)));
+    let inside = root.as_deref().and_then(|root| here.strip_prefix(root)).unwrap_or_default();
+    let mut hash = Sha256::new();
+    hash.update(inside.trim_matches('/'));
+    for arg in command {
+        hash.update([0]);
+        hash.update(arg.to_string_lossy().as_bytes());
+    }
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// El nombre del remoto `origin` o, sin él, el de la carpeta.
 pub(crate) fn project_name(root: &str) -> String {
     let last = |text: &str| {
@@ -265,6 +274,17 @@ pub(crate) mod tests {
     use super::*;
     use crate::config::Session;
     use crate::config::tests::temp_home;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn start_time_does_not_depend_on_the_clock() {
+        // Desde el arranque, en centésimas: nunca más que lo que lleva encendida la PC.
+        let uptime = std::fs::read_to_string("/proc/uptime").unwrap();
+        let uptime: f64 = uptime.split(' ').next().unwrap().parse().unwrap();
+        let started = os::process_start_time(std::process::id()).unwrap() as f64 / 100.0;
+        assert!(started <= uptime + 1.0 && uptime - started < 300.0, "{started} y {uptime}");
+        assert_eq!(os::process_start_time(u32::MAX), None);
+    }
 
     /// Contexto de prueba: el proceso 100 empezó en el instante 5 y no hay otros.
     pub(crate) fn context(name: &str, vars: &[(&str, &str)]) -> Context {
@@ -334,6 +354,10 @@ pub(crate) mod tests {
         let ctx = context("only", &[]);
         connect(&ctx, "https://tablero.example", "codex");
         assert_eq!(ctx.tool().as_deref(), Some("codex"));
+        // Activar el monitor no cambia nada para quien ya estaba conectado.
+        connect(&ctx, "https://tablero.example", "monitor");
+        assert_eq!(ctx.tool().as_deref(), Some("codex"));
+        assert!(http::credential_in(&ctx.home, None).is_ok());
         connect(&ctx, "https://tablero.example", "gemini");
         assert_eq!(ctx.tool(), None);
         clean(ctx);
@@ -450,6 +474,22 @@ pub(crate) mod tests {
         run_git(&base, &["clone", "-q", "Copia", "dos"]);
         let (tree, two) = (base.join("rama"), base.join("dos"));
         std::fs::create_dir_all(one.join("sub")).unwrap();
+
+        let key = |dir: &Path, args: &[&str]| {
+            command_key_in(dir, &args.iter().map(Into::into).collect::<Vec<_>>())
+        };
+        std::fs::create_dir_all(tree.join("sub")).unwrap();
+        let test = key(&one, &["pnpm", "test"]);
+        assert_eq!((test.len(), &test), (64, &key(&tree, &["pnpm", "test"])));
+        assert_eq!(key(&one.join("sub"), &["x"]), key(&tree.join("sub"), &["x"]));
+        assert_ne!(key(&one.join("sub"), &["x"]), key(&one, &["x"]));
+        assert_ne!(test, key(&one, &["pnpm", "tes", "t"]));
+        assert_ne!(test, key(&one, &["pnpmtest"]));
+        // Sin git, solo cuenta el comando. Es la huella de siempre: cambiarla borraría la historia.
+        assert_eq!(
+            key(&base, &["pnpm", "test"]),
+            "41eb08a950915c56f7f6dc86dfa38f82d33b5f873e963dd9fd08950068441530"
+        );
 
         let root = main_root(&one);
         assert!(root.ends_with("/Copia") && !root.contains('\\'), "{root}");

@@ -10,6 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::identity::Who;
+use crate::os;
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
 #[serde(default)]
@@ -23,6 +24,12 @@ pub struct Config {
 }
 
 impl Config {
+    /// La única herramienta conectada, sin contar el monitor, que no es un agente.
+    pub fn only_tool(&self) -> Option<&str> {
+        let mut tools = self.credentials.keys().filter(|t| *t != crate::monitor::TOOL);
+        tools.next().filter(|_| tools.next().is_none()).map(String::as_str)
+    }
+
     /// Crea el identificador de esta PC una sola vez; después hay que guardar.
     pub fn ensure_machine_id(&mut self) -> Result<&str> {
         if self.machine_id.is_empty() {
@@ -40,7 +47,8 @@ pub struct Session {
     pub tool: String,
     #[serde(default)]
     pub pid: Option<u32>,
-    /// Hora de inicio del proceso, en segundos, por si el número se reutiliza.
+    /// Inicio del proceso, por si el número se reutiliza: la hora en segundos o, en Linux,
+    /// lo que llevaba encendida la PC.
     #[serde(default)]
     pub pid_started_at: Option<u64>,
     /// Respuestas mostradas: id de la decisión y su `answered_at`.
@@ -108,12 +116,18 @@ pub fn save_session_in(dir: &Path, id: &str, session: &Session) -> Result<()> {
 }
 
 pub fn delete_session_in(dir: &Path, id: &str) -> Result<()> {
+    let _ = fs::remove_file(dir.join("sessions").join(wait_file(id)?));
     match fs::remove_file(dir.join("sessions").join(file_name(id)?)) {
         Err(e) if e.kind() != ErrorKind::NotFound => {
             Err(e).context("No se pudo borrar una sesión anterior")
         }
         _ => Ok(()),
     }
+}
+
+/// El candado de `coord wait` de una sesión, junto a ella.
+pub fn wait_file(id: &str) -> Result<String> {
+    Ok(file_name(id)?.replace(".json", ".wait"))
 }
 
 /// Omite los archivos dañados: uno malo no debe frenar a las demás sesiones.
@@ -158,13 +172,12 @@ fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 }
 
 /// Escribe aparte y renombra, para que otro agente nunca lea un archivo a medias.
-fn write<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<()> {
+pub fn write<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<()> {
     private_dir(dir)?;
     let temp = dir.join(format!("{name}.{}.tmp", std::process::id()));
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    os::private_file(&mut options);
     let mut file = options
         .open(&temp)
         .with_context(|| format!("No se pudo escribir en {}", dir.display()))?;
@@ -183,9 +196,7 @@ fn write<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<()> {
 
 fn private_dir(dir: &Path) -> Result<()> {
     fs::create_dir_all(dir).with_context(|| format!("No se pudo crear {}", dir.display()))?;
-    #[cfg(unix)]
-    fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
-    Ok(())
+    Ok(os::private_dir(dir)?)
 }
 
 #[cfg(test)]

@@ -99,11 +99,7 @@ fn not_connected_because(error: anyhow::Error) -> Failure {
 pub(crate) fn credential_in(home: &Path, tool: Option<&str>) -> Result<(String, String), Failure> {
     let config = config::load_in(home).map_err(not_connected_because)?;
     // Si el entorno no dice la herramienta y hay una sola conectada, es esa.
-    let token = match tool {
-        Some(tool) => config.credentials.get(tool),
-        None if config.credentials.len() == 1 => config.credentials.values().next(),
-        None => None,
-    };
+    let token = tool.or(config.only_tool()).and_then(|tool| config.credentials.get(tool));
     match (&config.url, token) {
         (Some(url), Some(token)) => Ok((url.clone(), token.clone())),
         _ => Err(Failure::Rejected {
@@ -131,6 +127,44 @@ pub(crate) fn send(
     json: Option<&Value>,
     timeout: Duration,
 ) -> Result<(u16, Value), Failure> {
+    Client::for_url(base, timeout).send(base, path, token, json)
+}
+
+/// Guarda la conexión, para quien hace muchos pedidos seguidos.
+pub struct Client(Agent);
+
+impl Client {
+    pub fn for_url(base: &str, timeout: Duration) -> Self {
+        let mut builder = Agent::config_builder()
+            .timeout_global(Some(timeout))
+            // Los 4xx traen el motivo en el cuerpo, y la API nunca redirige.
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .max_redirects_will_error(false);
+        if is_local(base) {
+            builder = builder.proxy(None);
+        }
+        Client(builder.build().into())
+    }
+
+    pub fn send(
+        &self,
+        base: &str,
+        path: &str,
+        token: Option<&str>,
+        json: Option<&Value>,
+    ) -> Result<(u16, Value), Failure> {
+        exchange(&self.0, base, path, token, json)
+    }
+}
+
+fn exchange(
+    agent: &Agent,
+    base: &str,
+    path: &str,
+    token: Option<&str>,
+    json: Option<&Value>,
+) -> Result<(u16, Value), Failure> {
     if !allowed_url(base) {
         return Err(Failure::Rejected {
             status: 400,
@@ -138,16 +172,6 @@ pub(crate) fn send(
         });
     }
     let url = format!("{}{path}", base.trim_end_matches('/'));
-    let mut builder = Agent::config_builder()
-        .timeout_global(Some(timeout))
-        // Los 4xx traen el motivo en el cuerpo, y la API nunca redirige.
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .max_redirects_will_error(false);
-    if is_local(base) {
-        builder = builder.proxy(None);
-    }
-    let agent: Agent = builder.build().into();
     let auth = token.map(|t| format!("Bearer {t}"));
 
     let response = match json {

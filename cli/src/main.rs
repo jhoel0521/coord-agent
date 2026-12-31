@@ -3,14 +3,18 @@
 
 mod board;
 mod config;
+mod core;
 mod http;
 mod identity;
-mod job;
 mod lock;
 mod login;
 mod machine;
+mod monitor;
+mod os;
 mod run;
 mod skill;
+mod tasks;
+mod wait;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -79,15 +83,47 @@ enum Cmd {
     /// Reserva RAM y CPU, corre el comando y libera la reserva
     #[command(override_usage = "coord run --ram <RAM> [opciones] -- <COMANDO>...")]
     Run(RunArgs),
+    /// Espera en segundo plano y termina cuando la persona responde (Claude Code)
+    #[command(override_usage = "coord wait")]
+    Wait,
+    /// Pone primera una prueba suya que espera; solo si la persona se lo pide
+    #[command(override_usage = "coord next <NÚMERO>")]
+    Next {
+        /// Número de la prueba, el que muestra «coord status»
+        #[arg(value_name = "NÚMERO")]
+        number: u64,
+    },
     /// Muestra la conexión, el próximo reporte, los puestos, la RAM y la cola
     #[command(override_usage = "coord status")]
     Status,
+    /// Hace que esta PC informe sola su estado al tablero
+    #[command(override_usage = "coord monitor <COMANDO>")]
+    Monitor {
+        #[command(subcommand)]
+        action: MonitorCmd,
+    },
     /// Maneja la skill de los agentes
     #[command(override_usage = "coord skill install")]
     Skill {
         #[command(subcommand)]
         action: SkillCmd,
     },
+}
+
+#[derive(Subcommand)]
+enum MonitorCmd {
+    /// Lo activa y lo deja arrancando con su sesión
+    #[command(override_usage = "coord monitor install")]
+    Install,
+    /// Lo quita de esta PC
+    #[command(override_usage = "coord monitor remove")]
+    Remove,
+    /// Dice si está activo y cuándo informó
+    #[command(override_usage = "coord monitor status")]
+    Status,
+    /// Lo que corre el servicio
+    #[command(hide = true)]
+    Run,
 }
 
 #[derive(Subcommand)]
@@ -234,7 +270,15 @@ fn main() {
         Cmd::Answers => board::answers(),
         Cmd::Applied { id, result } => board::applied(&id, &result),
         Cmd::Run(args) => run::run(args),
+        Cmd::Wait => wait::wait(),
+        Cmd::Next { number } => board::next(number),
         Cmd::Status => board::status(),
+        Cmd::Monitor { action } => match action {
+            MonitorCmd::Install => monitor::install(),
+            MonitorCmd::Remove => monitor::remove(),
+            MonitorCmd::Status => monitor::status(),
+            MonitorCmd::Run => monitor::run(),
+        },
         Cmd::Skill { action: SkillCmd::Install } => skill::install(),
     };
     // exit y no ExitCode, que recorta los códigos de Windows.

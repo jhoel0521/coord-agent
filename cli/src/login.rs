@@ -1,19 +1,18 @@
 //! `coord login`: la persona aprueba un código desde el tablero.
 
 use std::io::Write;
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 
-use crate::config;
 use crate::http::{self, Failure};
 use crate::identity::Context;
+use crate::{config, os};
 
 pub fn run(url: &str, tool: Option<&str>) -> i32 {
     let result = Context::real()
-        .and_then(|ctx| login(&ctx, url, tool, &mut std::io::stdout(), &open_browser));
+        .and_then(|ctx| login(&ctx, url, tool, &mut std::io::stdout(), &os::open_browser));
     match result {
         Ok(()) => 0,
         Err(error) => {
@@ -23,7 +22,7 @@ pub fn run(url: &str, tool: Option<&str>) -> i32 {
     }
 }
 
-fn login(
+pub fn login(
     ctx: &Context,
     url: &str,
     tool: Option<&str>,
@@ -91,6 +90,7 @@ fn login(
     writeln!(out, "Esperando su aprobación…")?;
     // Un agente lo lee mientras el comando sigue esperando.
     out.flush()?;
+    // Sin intérprete de por medio, para que un `&` de la dirección no sea otro comando.
     if http::allowed_url(verify_url) {
         open(verify_url);
     }
@@ -139,26 +139,6 @@ fn save(ctx: &Context, url: String, tool: &str, token: String) -> Result<()> {
     }
     config.credentials.insert(tool.to_string(), token);
     config::save_in(&ctx.home, &config)
-}
-
-/// Sin intérprete de por medio, para que un `&` de la dirección no sea otro comando.
-fn open_browser(url: &str) {
-    let mut command = if cfg!(windows) {
-        let mut c = Command::new("rundll32");
-        c.arg("url.dll,FileProtocolHandler");
-        c
-    } else if cfg!(target_os = "macos") {
-        Command::new("open")
-    } else {
-        Command::new("xdg-open")
-    };
-    // Si no se puede abrir, la persona usa el enlace.
-    let _ = command
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
 }
 
 #[cfg(test)]

@@ -1,38 +1,27 @@
 //! `coord run`: reservar, correr y liberar.
 
 use std::ffi::OsStr;
-#[cfg(windows)]
-use std::ffi::OsString;
 use std::fmt::Display;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::Command;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::core::wait::{self, Facts, MARGIN_MB, Need, Step, Wait};
+use crate::core::watch::{self, LOW_MB, NOTICE_MIN, Watch};
+use crate::core::space::{self, Space};
+use crate::core::{Reply, State, summary};
 use crate::http::{self, Failure};
-use crate::job::Tie;
 use crate::lock::Lock;
 use crate::machine::{Host, Sampler};
+use crate::os::{self, Interrupt, Tie};
 use crate::{RunArgs, config, identity};
 
-const MARGIN_MB: u64 = 3072;
-const HEAVY_MB: u64 = 3072;
-const LOW_MB: u64 = 1024;
 const TICK: Duration = Duration::from_millis(50);
-/// Minutos entre un aviso de avance y el siguiente.
-const NOTICE_MIN: u64 = 5;
-/// Desde este minuto se pide partir la prueba.
-const SPLIT_MIN: u64 = 30;
-/// Código con el que Windows termina un programa al que se le dio Ctrl+C.
-const CONTROL_C_EXIT: i32 = 0xC000_013A_u32 as i32;
-
-type Reply = Result<Value, Failure>;
 
 /// A la salida de error, para no mezclarse con la del comando.
 fn say(text: impl Display) {
@@ -41,7 +30,7 @@ fn say(text: impl Display) {
 }
 
 /// Un tiempo que las pruebas pueden acortar.
-fn shortened(name: &str, ms: u64) -> Duration {
+pub fn shortened(name: &str, ms: u64) -> Duration {
     let test = cfg!(debug_assertions)
         .then(|| std::env::var(name).ok()?.parse().ok())
         .flatten();
@@ -53,20 +42,23 @@ fn interval() -> Duration {
     shortened("COORD_BEAT_MS", 5000)
 }
 
-/// El aviso número `notice` de una prueba en marcha. Sin dato del tablero no se dice cuántas esperan.
-fn progress(notice: u64, waiting: Option<u64>) -> String {
-    let minutes = notice * NOTICE_MIN;
-    let mut text = format!("la prueba lleva {minutes} min");
-    match waiting {
-        Some(0) => text += "; no espera ninguna otra",
-        Some(1) => text += "; espera 1 más",
-        Some(n) => text += &format!("; esperan {n} más"),
-        None => {}
+/// La respuesta del tablero, como la entiende `core`.
+fn understand(reply: Result<Value, Failure>) -> Reply {
+    match reply {
+        Ok(reply) => Reply::State(state(&reply)),
+        Err(Failure::Rejected { status, message }) => Reply::Rejected { status, message },
+        Err(Failure::Offline) => Reply::Failed,
     }
-    if minutes >= SPLIT_MIN {
-        text += ". Pártala: termine esta parte, suelte el turno y siga con el resto en otra";
+}
+
+fn state(reply: &Value) -> State {
+    State {
+        status: reply["status"].as_str().unwrap_or_default().into(),
+        reason: reply["reason"].as_str().map(String::from),
+        position: reply["position"].as_u64(),
+        waiting: reply["waiting"].as_u64(),
+        kill: reply["kill"] == true,
     }
-    text
 }
 
 /// Los latidos van en otro hilo: un tablero que no contesta no frena ni el corte ni la salida.
@@ -82,7 +74,7 @@ impl Beats {
         let (answer, replies) = channel();
         thread::spawn(move || {
             for (path, body, timeout) in requests {
-                if answer.send(http::post_within(&path, &body, timeout)).is_err() {
+                if answer.send(understand(http::post_within(&path, &body, timeout))).is_err() {
                     break;
                 }
             }
@@ -107,8 +99,9 @@ impl Beats {
     }
 }
 
-fn end(lease: Option<&str>, outcome: &str, exit_code: Option<i32>, peak_mb: u64) {
-    let Some(id) = lease else { return };
+/// Devuelve cuánta RAM conviene pedir la próxima vez, si el tablero lo sabe.
+fn end(lease: Option<&str>, outcome: &str, exit_code: Option<i32>, peak_mb: u64) -> Option<u64> {
+    let id = lease?;
     let mut body = json!({ "outcome": outcome });
     if let Some(code) = exit_code {
         body["exit_code"] = code.into();
@@ -118,12 +111,13 @@ fn end(lease: Option<&str>, outcome: &str, exit_code: Option<i32>, peak_mb: u64)
     }
     let timeout = Duration::from_secs(if outcome == "finished" { 10 } else { 2 });
     // Sin respuesta, la reserva vence sola.
-    let _ = http::post_within(&format!("/api/v1/leases/{id}/end"), &body, timeout);
+    let reply = http::post_within(&format!("/api/v1/leases/{id}/end"), &body, timeout).ok()?;
+    reply["suggested_mb"].as_u64()
 }
 
 struct Reserved {
     id: String,
-    reply: Value,
+    state: State,
 }
 
 /// `Ok(None)`: se corre sin servidor. `Err`: código con el que hay que terminar.
@@ -142,6 +136,7 @@ fn reserve(args: &RunArgs, host: &Host) -> Result<Option<Reserved>, i32> {
         "label": short(args.label.as_deref().unwrap_or(&command.join(" "))),
         "ram_mb": args.ram_mb,
         "cpu": args.cpu,
+        "command_key": identity::command_key(&args.command),
         "host": host,
     });
     if let Some(sub) = &args.sub {
@@ -154,7 +149,7 @@ fn reserve(args: &RunArgs, host: &Host) -> Result<Option<Reserved>, i32> {
                 Value::Number(id) => id.to_string(),
                 _ => return Ok(None),
             };
-            Ok(Some(Reserved { id, reply }))
+            Ok(Some(Reserved { id, state: state(&reply) }))
         }
         Err(Failure::Rejected { status: 422, message }) => {
             say(format!("no se puede correr: {message}"));
@@ -180,6 +175,14 @@ fn explain_rejection(status: u16, message: &str) {
     }
 }
 
+/// El espacio libre del disco donde se corre. Las pruebas lo simulan.
+fn free_space() -> Option<u64> {
+    let test = cfg!(debug_assertions)
+        .then(|| std::env::var("COORD_SIM_DISK_MB").ok()?.parse().ok())
+        .flatten();
+    test.or_else(|| os::disk_free_mb(&std::env::current_dir().ok()?))
+}
+
 /// Avisa que sigue sin reserva. Lo que no cabe ni con la PC vacía no se espera.
 fn go_local(args: &RunArgs, host: &Host) -> Result<(), i32> {
     if args.ram_mb.saturating_add(MARGIN_MB) > host.ram_total_mb {
@@ -201,12 +204,24 @@ pub fn run(args: RunArgs) -> i32 {
         ));
         return 127;
     };
-    let interrupted = Arc::new(AtomicBool::new(false));
-    let flag = interrupted.clone();
-    if ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst)).is_err() {
+    match space::check(free_space()) {
+        Space::Enough => {}
+        // El trabajador vuelve a pasar por aquí: el aviso lo da el de afuera.
+        Space::Little(text) if os::is_worker() => drop(text),
+        Space::Little(text) => say(text),
+        Space::AlmostNone(text) => {
+            say(text);
+            return 75;
+        }
+    }
+    if let Some(code) = os::guard() {
+        return code;
+    }
+    let (interrupted, attended) = Interrupt::new();
+    if !attended {
         say("no se pudo atender Ctrl+C");
     }
-    let lock = config::ensure_dir().and_then(|dir| Ok(Lock::open(&dir)?));
+    let lock = config::ensure_dir().and_then(|dir| Ok(Lock::open(&dir, "run.lock")?));
     let mut lock = match lock {
         Ok(lock) => lock,
         Err(e) => {
@@ -223,7 +238,7 @@ pub fn run(args: RunArgs) -> i32 {
 fn drive(
     args: &RunArgs,
     program: &Path,
-    interrupted: &AtomicBool,
+    interrupted: &Interrupt,
     tie: &Tie,
     lock: &mut Lock,
 ) -> Result<i32, i32> {
@@ -231,11 +246,9 @@ fn drive(
     let every = interval();
     let mut sampler = Sampler::new();
     let mut host = sampler.host();
-    let heavy = args.ram_mb >= HEAVY_MB || u64::from(args.cpu) * 2 >= u64::from(host.cpu_threads);
     let mut beats = Beats::new();
 
     let mut lease = None;
-    let mut granted = false;
     // Lo último que se le dijo a la persona, para escribirlo solo cuando cambia.
     let mut told = String::new();
     let mut tell = |text: String| {
@@ -244,55 +257,41 @@ fn drive(
             told = text;
         }
     };
-    let queued = |reply: &Value| {
-        let reason = reply["reason"].as_str().unwrap_or("esperando cupo");
-        match reply["position"].as_u64() {
-            Some(position) => format!("en cola, lugar {position}: {reason}"),
-            None => format!("en cola: {reason}"),
-        }
-    };
+    let mut turn;
     match reserve(args, &host)? {
-        Some(Reserved { id, reply }) => {
-            granted = reply["status"] == "running";
-            if !granted {
-                tell(queued(&reply));
+        Some(Reserved { id, state }) => {
+            turn = Wait::new(args.ram_mb, args.wait, Some(&id));
+            if let wait::Heard::Tell(text) = turn.hear(Reply::State(state)) {
+                tell(text);
             }
             lease = Some(id);
         }
-        None => go_local(args, &host)?,
+        None => {
+            turn = Wait::new(args.ram_mb, args.wait, None);
+            go_local(args, &host)?;
+        }
     }
 
-    // Espera: cupo en el tablero y candado de la PC.
-    let mut failed = 0;
+    // Espera: lugar en el tablero y candado de la PC.
     let mut next = Instant::now() + every;
     loop {
-        if interrupted.load(Ordering::SeqCst) {
+        if interrupted.requested() {
             end(lease.as_deref(), "cancelled", None, 0);
             return Ok(130);
         }
-        if lease.is_none() {
-            if !lock.try_exclusive() {
-                tell("esperando a que termine otra prueba en esta PC".into());
-            } else {
-                let need = args.ram_mb.saturating_add(MARGIN_MB);
-                if host.ram_free_mb >= need {
-                    break;
-                }
-                // Sin cifras exactas: cambiarían a cada lectura.
-                tell(format!("esperando RAM libre: hacen falta {need} MB"));
+        let locked = match turn.need() {
+            Need::Nothing => false,
+            Need::Shared => lock.try_shared(),
+            Need::Exclusive => lock.try_exclusive(),
+        };
+        match turn.step(&Facts { locked, free_mb: host.ram_free_mb, elapsed: start.elapsed() }) {
+            Step::Run => break,
+            Step::Keep(text) => text.into_iter().for_each(&mut tell),
+            Step::GiveUp => {
+                say("se venció la espera y el comando no corrió. Vuelva a intentarlo o dé más tiempo con --wait.");
+                end(lease.as_deref(), "cancelled", None, 0);
+                return Ok(75);
             }
-        } else if granted {
-            if lock.try_shared(heavy) {
-                break;
-            }
-            tell("esperando a que termine otra prueba en esta PC".into());
-        }
-
-        // Después de intentarlo: aunque el tablero haya tardado, con cupo se corre.
-        if start.elapsed() >= args.wait {
-            say("se venció la espera y el comando no corrió. Vuelva a intentarlo o dé más tiempo con --wait.");
-            end(lease.as_deref(), "cancelled", None, 0);
-            return Ok(75);
         }
         if Instant::now() >= next {
             host = sampler.host();
@@ -303,33 +302,17 @@ fn drive(
             // Desde que se terminó de medir, para dar tiempo a la respuesta.
             next = Instant::now() + every;
         }
-        if let Some(reply) = beats.reply()
-            && lease.is_some()
-        {
-            let local = match reply {
-                Ok(reply) => {
-                    failed = 0;
-                    if reply["status"] == "cancelled" {
-                        say("la persona liberó la reserva; el comando no corrió");
-                        return Ok(75);
-                    }
-                    granted = reply["status"] == "running";
-                    if !granted {
-                        tell(queued(&reply));
-                    }
-                    false
-                }
-                Err(Failure::Rejected { status: status @ (401 | 404 | 409), message }) => {
+        match beats.reply().map_or(wait::Heard::Nothing, |reply| turn.hear(reply)) {
+            wait::Heard::Nothing => {}
+            wait::Heard::Tell(text) => tell(text),
+            wait::Heard::Released => {
+                say("la persona liberó la reserva; el comando no corrió");
+                return Ok(75);
+            }
+            wait::Heard::GoLocal(rejection) => {
+                if let Some((status, message)) = rejection {
                     explain_rejection(status, &message);
-                    true
                 }
-                Err(_) => {
-                    failed += 1;
-                    // Con el cupo ya dado, solo falta el candado: se sigue latiendo.
-                    !granted && failed >= 3
-                }
-            };
-            if local {
                 lease = None;
                 go_local(args, &host)?;
             }
@@ -349,105 +332,82 @@ fn drive(
     };
 
     // En marcha: medir, latir y cortar si la PC se queda sin RAM.
-    // Lectura en la que se vio que, casi sin RAM, el tablero no decide.
-    let mut alone = None;
-    let (mut used, mut peak, mut low) = (0, 0, 0);
+    let mut watch = Watch::new(args.ram_mb, lease.is_some());
     let mut next = Instant::now() + every;
     let started = Instant::now();
     let notice_every = shortened("COORD_NOTICE_MS", NOTICE_MIN * 60_000).max(TICK);
-    let mut notices = 0;
-    let mut waiting = None;
     loop {
+        tree.tick();
         match child.try_wait() {
             Ok(Some(status)) => {
                 // El hijo recibe el Ctrl+C a la vez que `coord`, a veces antes.
                 thread::sleep(TICK);
-                let code = exit_code(status);
-                if interrupted.load(Ordering::SeqCst) || code == CONTROL_C_EXIT {
-                    end(lease.as_deref(), "cancelled", None, peak);
+                let code = os::exit_code(status);
+                if interrupted.requested() {
+                    tree.stop(&mut child, interrupted);
+                }
+                tree.close(&mut child);
+                if interrupted.requested() || os::means_interrupted(code) {
+                    end(lease.as_deref(), "cancelled", None, watch.peak_mb());
                     return Ok(130);
                 }
-                end(lease.as_deref(), "finished", Some(code), peak);
+                let next = end(lease.as_deref(), "finished", Some(code), watch.peak_mb());
+                if let Some(text) = summary::text(args.ram_mb, watch.peak_mb(), next) {
+                    say(text);
+                }
                 return Ok(code);
             }
             Ok(None) => {}
             Err(e) => {
                 say(format!("no se pudo seguir al comando: {e}"));
                 tree.kill(&mut child);
-                end(lease.as_deref(), "cancelled", None, peak);
+                end(lease.as_deref(), "cancelled", None, watch.peak_mb());
                 return Ok(1);
             }
         }
-        if interrupted.load(Ordering::SeqCst) {
+        if interrupted.requested() {
+            tree.stop(&mut child, interrupted);
             tree.kill(&mut child);
-            end(lease.as_deref(), "cancelled", None, peak);
+            end(lease.as_deref(), "cancelled", None, watch.peak_mb());
             return Ok(130);
         }
         if Instant::now() >= next {
             host = sampler.host();
-            used = tie.used_mb(&mut sampler.0, Some(&tree));
-            peak = peak.max(used);
-            low = if host.ram_free_mb < LOW_MB { low + 1 } else { 0 };
-            if low == 0 {
-                alone = None;
-            }
-            match &lease {
-                Some(id) => beats.beat(id, used, &host),
-                None if low >= 2 => _ = alone.get_or_insert(low),
-                None => {}
+            watch.measured(host.ram_free_mb, tie.used_mb(&mut sampler.0, Some(&tree)));
+            if let Some(id) = &lease {
+                beats.beat(id, watch.used_mb(), &host);
             }
             next = Instant::now() + every;
         }
-        if let Some(reply) = beats.reply()
-            && lease.is_some()
-        {
-            // Un dato viejo no se repite.
-            waiting = reply.as_ref().ok().and_then(|r| r["waiting"].as_u64());
-            match reply {
-                Ok(reply) if reply["kill"] == true => break,
-                Ok(reply) if reply["status"] == "cancelled" => {
-                    say("la persona liberó la reserva; la prueba sigue sin ella");
-                    lease = None;
-                    waiting = None;
-                }
-                Ok(_) => alone = None,
-                Err(Failure::Rejected { status: status @ (401 | 404 | 409), message }) => {
-                    explain_rejection(status, &message);
-                    lease = None;
-                }
-                Err(_) if low >= 2 => _ = alone.get_or_insert(low),
-                Err(_) => {}
+        match beats.reply().map_or(watch::Heard::Nothing, |reply| watch.hear(reply)) {
+            watch::Heard::Nothing => {}
+            watch::Heard::Cut => break,
+            watch::Heard::Released => {
+                say("la persona liberó la reserva; la prueba sigue sin ella");
+                lease = None;
+            }
+            watch::Heard::Lost(status, message) => {
+                explain_rejection(status, &message);
+                lease = None;
             }
         }
-        // Si el tablero no decide, decide `coord`: ya si se pasó de lo reservado, y si no,
-        // dos lecturas después (10 segundos).
-        if alone.is_some_and(|at| used > args.ram_mb || low >= at + 2) {
+        if watch.must_cut() {
             break;
         }
-        // Se cuenta por tiempo cumplido: si la PC se suspendió, sale un solo aviso.
-        let due = (started.elapsed().as_millis() / notice_every.as_millis()) as u64;
-        if due > notices {
-            notices = due;
-            say(progress(notices, waiting));
+        if let Some(text) = watch.notice(started.elapsed(), notice_every) {
+            say(text);
         }
         thread::sleep(TICK);
     }
 
     tree.kill(&mut child);
     say(format!(
-        "se cortó la prueba porque la PC quedó casi sin RAM libre: reservó {} MB y usaba {used} MB. Pida más RAM o cierre otros programas y vuelva a correrla.",
-        args.ram_mb
+        "se cortó la prueba porque la PC quedó casi sin RAM libre: reservó {} MB y usaba {} MB. Pida más RAM o cierre otros programas y vuelva a correrla.",
+        args.ram_mb,
+        watch.used_mb()
     ));
-    end(lease.as_deref(), "killed", None, peak);
+    end(lease.as_deref(), "killed", None, watch.peak_mb());
     Ok(137)
-}
-
-fn exit_code(status: ExitStatus) -> i32 {
-    #[cfg(unix)]
-    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
-        return 128 + signal;
-    }
-    status.code().unwrap_or(1)
 }
 
 /// Busca el comando como lo haría la terminal: en `PATH` y, en Windows, con `PATHEXT`.
@@ -459,56 +419,7 @@ fn find(name: &OsStr) -> Option<PathBuf> {
         std::env::split_paths(&std::env::var_os("PATH")?).collect()
     };
     dirs.iter()
-        .flat_map(|dir| candidates(dir.join(name)))
-        .find(|path| runnable(path))
+        .flat_map(|dir| os::candidates(dir.join(name)))
+        .find(|path| os::runnable(path))
         .and_then(|path| std::path::absolute(path).ok())
-}
-
-/// `pnpm` es `pnpm.cmd`; el `pnpm` sin extensión que hay al lado es para `sh` y no sirve.
-#[cfg(windows)]
-fn candidates(base: PathBuf) -> Vec<PathBuf> {
-    let list = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-    let extensions: Vec<&str> = list.split(';').filter(|e| !e.is_empty()).collect();
-    let as_is = base.extension().is_some_and(|own| {
-        extensions.iter().any(|e| own.eq_ignore_ascii_case(e.trim_start_matches('.')))
-    });
-    let with = |extension: &str| {
-        let mut path = OsString::from(&base);
-        path.push(extension);
-        PathBuf::from(path)
-    };
-    let mut all: Vec<PathBuf> = extensions.iter().map(|e| with(e)).collect();
-    if as_is {
-        all.insert(0, base.clone());
-    }
-    all
-}
-
-#[cfg(unix)]
-fn candidates(base: PathBuf) -> Vec<PathBuf> {
-    vec![base]
-}
-
-fn runnable(path: &Path) -> bool {
-    let Ok(metadata) = path.metadata() else { return false };
-    #[cfg(unix)]
-    if std::os::unix::fs::PermissionsExt::mode(&metadata.permissions()) & 0o111 == 0 {
-        return false;
-    }
-    metadata.is_file()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn progress_text() {
-        assert_eq!(progress(1, None), "la prueba lleva 5 min");
-        assert_eq!(progress(1, Some(0)), "la prueba lleva 5 min; no espera ninguna otra");
-        assert_eq!(progress(5, Some(1)), "la prueba lleva 25 min; espera 1 más");
-        let split = "Pártala: termine esta parte, suelte el turno y siga con el resto en otra";
-        assert_eq!(progress(6, Some(2)), format!("la prueba lleva 30 min; esperan 2 más. {split}"));
-        assert_eq!(progress(7, None), format!("la prueba lleva 35 min. {split}"));
-    }
 }
