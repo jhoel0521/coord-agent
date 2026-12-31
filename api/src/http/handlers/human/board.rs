@@ -1,16 +1,19 @@
 //! El tablero. La web lo pide cada 5 s. Cada estructura enumera lo que PHP selecciona, en su orden, y
 //! solo se lee eso: `machine_id`, `session`, `key` y `token_hash` no salen de la base. El JSON se manda
 //! por partes: con una PC en sus topes, armarlo entero junto a sus filas no entra en el contenedor.
+use laravel::container::Inject;
 use laravel::db::{self, FromRow, col};
 use laravel::http::{Sender, Streamed};
 use laravel::prelude::{IntoResponse, Request, Response};
 use laravel::time::{Timestamp, civil::DateTime};
-use serde::{Serialize, Serializer};
+use serde::Serialize;
 
 use crate::config::coord::Coord;
 use crate::coord::clock::Mode;
+use crate::coord::leases::{Durations, Timing, advanced_by};
+use crate::coord::presencia::Presencia;
 use crate::coord::{fecha, settings, stations};
-use crate::models::{Decision, Opcion};
+use crate::models::{Decision, Opcion, ser_numero};
 
 /// Lo que va antes de las listas.
 #[derive(Serialize)]
@@ -35,6 +38,8 @@ struct StationView {
     #[serde(flatten)]
     row: StationRow,
     late: bool,
+    /// Si recibe las respuestas al momento.
+    listening: bool,
 }
 
 #[derive(Serialize)]
@@ -116,9 +121,9 @@ struct HostRow {
     ram_total_mb: Option<i64>,
     ram_free_mb: Option<i64>,
     cpu_threads: Option<i64>,
-    #[serde(serialize_with = "numero")]
+    #[serde(serialize_with = "ser_numero")]
     cpu_pct: Option<f64>,
-    #[serde(serialize_with = "numero")]
+    #[serde(serialize_with = "ser_numero")]
     temp_c: Option<f64>,
     margin_mb: i64,
     max_temp: i64,
@@ -143,8 +148,17 @@ struct CredentialView {
     last_used_at: Option<DateTime>,
 }
 
+#[derive(Serialize)]
+struct LeaseView<'a> {
+    #[serde(flatten)]
+    row: &'a LeaseRow,
+    #[serde(flatten)]
+    timing: Timing,
+    advanced_by: Option<&'a str>,
+}
+
 #[derive(Serialize, FromRow)]
-struct LeaseView {
+struct LeaseRow {
     id: i64,
     host_id: i64,
     station_id: i64,
@@ -165,15 +179,8 @@ struct LeaseView {
     started_at: Option<DateTime>,
     #[serde(serialize_with = "fecha::ser_opt")]
     ended_at: Option<DateTime>,
-}
-
-/// PHP escribe `5` y no `5.0`.
-fn numero<S: Serializer>(numero: &Option<f64>, s: S) -> Result<S::Ok, S::Error> {
-    match *numero {
-        Some(n) if n.fract() == 0.0 && n.abs() < 1e15 => s.serialize_i64(n as i64),
-        Some(n) => s.serialize_f64(n),
-        None => s.serialize_none(),
-    }
+    #[serde(skip)]
+    advanced_by: Option<String>,
 }
 
 /// La clave pública de los avisos; `null` si no hay archivo o no se entiende.
@@ -183,7 +190,7 @@ fn push_key(coord: &Coord) -> Option<serde_json::Value> {
     claves.get("publicKey").cloned()
 }
 
-pub async fn show(_request: Request) -> laravel::Result<Response> {
+pub async fn show(presencia: Inject<Presencia>, _request: Request) -> laravel::Result<Response> {
     let now = laravel::now().timestamp();
     let clock = settings::reloj().await?;
     let ajustes = settings::all().await?;
@@ -252,7 +259,8 @@ pub async fn show(_request: Request) -> laravel::Result<Response> {
         let mut ids: Vec<i64> = stations.iter().map(|s| s.id).collect();
         for row in stations {
             let late = clock.late(row.reported_at.map(fecha::instante), &row.status, now);
-            out.row(&StationView { row, late }).await?;
+            let listening = presencia.stations.active(row.id);
+            out.row(&StationView { row, late, listening }).await?;
         }
         out.close();
 
@@ -353,7 +361,7 @@ pub async fn show(_request: Request) -> laravel::Result<Response> {
 
         // Las en marcha y en cola nunca pasan de 100 por PC; de las terminadas, las 100 más nuevas.
         out.open("leases");
-        let leases: Vec<LeaseView> = db::table("leases")
+        let leases: Vec<LeaseRow> = db::table("leases")
             .select([
                 "id",
                 "host_id",
@@ -372,6 +380,7 @@ pub async fn show(_request: Request) -> laravel::Result<Response> {
                 "queued_at",
                 "started_at",
                 "ended_at",
+                "advanced_by",
             ])
             .filter(db::raw!(
                 "id in (select id from (select id, row_number() over \
@@ -381,8 +390,14 @@ pub async fn show(_request: Request) -> laravel::Result<Response> {
             .order_by("id")
             .get()
             .await?;
-        for lease in &leases {
-            out.row(lease).await?;
+        let durations = Durations::load(None).await?;
+        for row in &leases {
+            out.row(&LeaseView {
+                row,
+                timing: durations.timing(row.id, &row.status, row.started_at),
+                advanced_by: advanced_by(row.advanced_by.as_deref()),
+            })
+            .await?;
         }
         out.close();
 

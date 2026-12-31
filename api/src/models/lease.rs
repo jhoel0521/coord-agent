@@ -37,6 +37,12 @@ pub struct Lease {
     pub kill_at: Option<DateTime>,
     #[serde(serialize_with = "fecha::ser_opt")]
     pub ended_at: Option<DateTime>,
+    /// La huella del comando; un `coord` anterior no la manda.
+    pub command_key: Option<String>,
+    #[serde(serialize_with = "fecha::ser_opt")]
+    pub advanced_at: Option<DateTime>,
+    /// `agent`, `person` o `returned` (la persona la devolvió a la cola).
+    pub advanced_by: Option<String>,
     #[serde(serialize_with = "fecha::ser_marca")]
     pub created_at: Option<Timestamp>,
     #[serde(serialize_with = "fecha::ser_marca")]

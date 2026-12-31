@@ -2,11 +2,15 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
-use laravel::db::{self, Condition};
+use laravel::db::{self, Condition, FromRow, col, values};
 use laravel::model::update;
 use laravel::time::ToSpan;
+use laravel::time::civil::DateTime;
+use serde::Serialize;
+use serde_json::{Value, json};
 
 use crate::config::coord::Coord;
+use crate::coord::aviso::abortar_si;
 use crate::coord::{fecha, settings};
 use crate::models::{Host, Lease, Station};
 
@@ -30,6 +34,13 @@ pub async fn cancel(filtro: Condition, reason: &str) -> laravel::Result<()> {
 /// Minutos de espera con los que una prueba pasa adelante de todas.
 const LONG_WAIT: i64 = 60;
 
+/// Segundos entre los arranques de dos pesadas: dan tiempo a que se vea cuánta CPU usa la primera.
+const HEAVY_GAP: i64 = 10;
+
+/// Cuántas corridas de cada comando se guardan, y por cuántos días.
+const MAX_STATS: usize = 10;
+const STATS_DAYS: i64 = 30;
+
 /// Se llama antes de quitar el puesto.
 pub async fn release_station(station: &Station) -> laravel::Result<()> {
     db::transaction(async |_| {
@@ -49,9 +60,15 @@ pub async fn sweep() -> laravel::Result<()> {
             .filter(Lease::expires_at.lt(now))
     };
     let old = || Lease::query().filter(Lease::ended_at.lt(now - 1.day()));
+    let forget = now - STATS_DAYS.days();
+    // La de id más bajo es la más vieja: así no se recorre la historia entera en cada pedido.
+    let oldest = db::table("test_stats")
+        .order_by("id")
+        .value::<DateTime>("created_at")
+        .await?;
 
     // Se consulta antes: el tablero pasa por aquí cada 5 s y no debe tomar el candado de escritura.
-    if !due().exists().await? && !old().exists().await? {
+    if !due().exists().await? && !old().exists().await? && oldest.is_none_or(|at| at >= forget) {
         return Ok(());
     }
 
@@ -73,6 +90,10 @@ pub async fn sweep() -> laravel::Result<()> {
         })
         .await?;
         old().delete().await?;
+        db::table("test_stats")
+            .filter(col("created_at").lt(forget))
+            .delete()
+            .await?;
         let hosts: Vec<Host> = Host::find_many(hosts).await?.into_iter().collect();
         advance_all(&hosts).await
     })
@@ -91,16 +112,18 @@ async fn in_state(host_id: i64, status: &str) -> laravel::Result<Vec<Lease>> {
         .collect())
 }
 
-/// Ordena la cola de una PC: quien espera `LONG_WAIT` o más, por llegada; después el lugar de su
-/// proyecto en la lista de la persona; después la llegada. `places` va por puesto y `last` es el
-/// lugar de quien no está en la lista.
+/// Ordena la cola de una PC: las adelantadas, en el orden en que se adelantaron; quien espera
+/// `LONG_WAIT` o más, por llegada; después el lugar de su proyecto en la lista de la persona; después
+/// la llegada. `places` va por puesto y `last` es el lugar de quien no está en la lista.
 fn in_turn(queued: &mut [Lease], places: &HashMap<i64, usize>, last: usize) {
     let limit = fecha::ahora() - LONG_WAIT.minutes();
     queued.sort_by_key(|x| {
-        if x.queued_at.is_some_and(|at| at <= limit) {
-            (false, 0, x.id)
+        if x.advanced_at.is_some() {
+            (0, x.advanced_at, 0, x.id)
+        } else if x.queued_at.is_some_and(|at| at <= limit) {
+            (1, None, 0, x.id)
         } else {
-            (true, places.get(&x.station_id).copied().unwrap_or(last), x.id)
+            (2, None, places.get(&x.station_id).copied().unwrap_or(last), x.id)
         }
     });
 }
@@ -207,8 +230,11 @@ async fn share(host: &Host, mut running: Vec<Lease>, queued: Vec<Lease>) -> lara
 
 /// Por qué no puede empezar todavía, o `None` si puede.
 fn blocker(host: &Host, running: &[Lease], lease: &Lease, held_mb: i64, held_cpu: i64) -> Option<String> {
+    // Un `coord` anterior no manda la huella y solo corre una pesada en su PC: darle lugar a otra suya
+    // apartaría RAM para nada.
     if lease.heavy
-        && let Some(heavy) = running.iter().find(|x| x.heavy)
+        && lease.command_key.is_none()
+        && let Some(heavy) = running.iter().find(|x| x.heavy && x.command_key.is_none())
     {
         return Some(format!("Hay otra prueba pesada en marcha: {}", heavy.label));
     }
@@ -237,13 +263,207 @@ fn blocker(host: &Host, running: &[Lease], lease: &Lease, held_mb: i64, held_cpu
         - host.margin_mb
         - held_mb;
 
-    (room < lease.ram_mb).then(|| {
-        format!(
+    if room < lease.ram_mb {
+        return Some(format!(
             "Falta RAM: pide {} GB y hay {} GB para reservar",
             gb(lease.ram_mb),
             gb(room.max(0))
-        )
-    })
+        ));
+    }
+    let gap = fecha::ahora() - HEAVY_GAP.seconds();
+
+    (lease.heavy
+        && running
+            .iter()
+            .any(|x| x.heavy && x.started_at.is_some_and(|at| at > gap)))
+    .then(|| "Dejando arrancar a otra prueba grande".to_owned())
+}
+
+fn must_wait(lease: &Lease) -> laravel::Result<()> {
+    abortar_si(lease.status != "queued", 409, "Esa prueba ya no está esperando.")
+}
+
+/// Pone una prueba que espera delante de todas; `by` es `agent` o `person`. Repetirlo no cambia nada.
+/// Como `give_back`, va dentro de una transacción y devuelve cómo quedó.
+pub async fn go_next(mut lease: Lease, by: &str) -> laravel::Result<Value> {
+    must_wait(&lease)?;
+    abortar_si(
+        by == "agent" && lease.advanced_by.as_deref() == Some("returned"),
+        409,
+        "La persona devolvió esa prueba a la cola.",
+    )?;
+    if lease.advanced_at.is_none() {
+        update!(lease {
+            advanced_at: Some(fecha::ahora()),
+            advanced_by: Some(by.to_owned()),
+        })
+        .await?;
+    }
+
+    settle(lease).await
+}
+
+/// La persona devuelve a la cola una prueba adelantada: el agente ya no puede volver a adelantarla.
+pub async fn give_back(mut lease: Lease) -> laravel::Result<Value> {
+    must_wait(&lease)?;
+    if lease.advanced_at.is_some() {
+        update!(lease {
+            advanced_at: None,
+            advanced_by: Some("returned".to_owned()),
+        })
+        .await?;
+    }
+
+    settle(lease).await
+}
+
+async fn settle(mut lease: Lease) -> laravel::Result<Value> {
+    advance(&Host::find_or_fail(lease.host_id).await?).await?;
+    lease.refresh().await?;
+
+    Ok(json!({ "position": lease.position, "status": lease.status }))
+}
+
+/// Guarda lo que usó una prueba que terminó bien, si se pudo medir. La lee `suggestion`.
+pub async fn remember(lease: &Lease, project: &str) -> laravel::Result<()> {
+    let (Some(key), Some(peak), Some(0), "finished") = (
+        &lease.command_key,
+        lease.peak_mb,
+        lease.exit_code,
+        lease.status.as_str(),
+    ) else {
+        return Ok(());
+    };
+    db::table("test_stats")
+        .insert(values! {
+            host_id: lease.host_id,
+            project: project.to_owned(),
+            command_key: key.clone(),
+            peak_mb: peak,
+            seconds: lease.started_at.map(|at| seconds_between(at, fecha::ahora())),
+            created_at: fecha::ahora(),
+        })
+        .await?;
+    let ids = db::table("test_stats")
+        .filter(same_command(lease.host_id, project, key))
+        .order_by(col("id").desc())
+        .pluck::<i64>("id")
+        .await?;
+    if ids.len() > MAX_STATS {
+        db::table("test_stats")
+            .filter(col("id").is_in(&ids[MAX_STATS..]))
+            .delete()
+            .await?;
+    }
+
+    Ok(())
+}
+
+/// Cuánta RAM conviene pedir la próxima vez: el mayor pico guardado más 50 %, redondeado a medio giga
+/// hacia arriba, sin pasar lo que la PC puede dar. `None` sin historia.
+pub async fn suggestion(host: &Host, lease: &Lease, project: &str) -> laravel::Result<Option<i64>> {
+    let Some(key) = &lease.command_key else {
+        return Ok(None);
+    };
+    let peaks = db::table("test_stats")
+        .filter(same_command(host.id, project, key))
+        .pluck::<i64>("peak_mb")
+        .await?;
+    let most = (host.ram_total_mb.unwrap_or(0) - host.margin_mb).max(0);
+
+    Ok(peaks
+        .into_iter()
+        .max()
+        .map(|peak| ((peak * 3 + 1023) / 1024 * 512).min(most))
+        .filter(|mb| *mb > 0))
+}
+
+fn same_command(host_id: i64, project: &str, key: &str) -> Condition {
+    col("host_id").eq(host_id) & col("project").eq(project) & col("command_key").eq(key)
+}
+
+fn seconds_between(from: DateTime, to: DateTime) -> i64 {
+    to.duration_since(from).as_secs().max(0)
+}
+
+/// Cuánto lleva y cuánto le falta a una prueba en marcha. En las demás, todo vacío.
+#[derive(Default, Serialize)]
+pub struct Timing {
+    elapsed_s: Option<i64>,
+    remaining_s: Option<i64>,
+    /// `ok`, `past`, `slow` o `none`: por qué hay o no hay tiempo.
+    estimate: Option<&'static str>,
+}
+
+/// Lo que tardaron antes las pruebas en marcha, por reserva.
+pub struct Durations(HashMap<i64, Vec<i64>>);
+
+impl Durations {
+    /// De una PC, o de todas. Una sola consulta para todas las reservas.
+    pub async fn load(host_id: Option<i64>) -> laravel::Result<Self> {
+        #[derive(FromRow)]
+        struct Row {
+            id: i64,
+            seconds: i64,
+        }
+
+        let mut query = db::table("leases as l")
+            .select(["l.id", "t.seconds"])
+            .join("stations as s", col("s.id").eq(col("l.station_id")))
+            .join(
+                "test_stats as t",
+                col("t.host_id").eq(col("l.host_id"))
+                    & col("t.project").eq(col("s.project"))
+                    & col("t.command_key").eq(col("l.command_key")),
+            )
+            .filter(col("l.status").eq("running"))
+            .filter(col("t.seconds").is_not_null());
+        if let Some(id) = host_id {
+            query = query.filter(col("l.host_id").eq(id));
+        }
+        let rows: Vec<Row> = query.get().await?;
+        let mut all: HashMap<i64, Vec<i64>> = HashMap::new();
+        for row in rows {
+            all.entry(row.id).or_default().push(row.seconds);
+        }
+        all.values_mut().for_each(|seconds| seconds.sort_unstable());
+
+        Ok(Self(all))
+    }
+
+    pub fn timing(&self, id: i64, status: &str, started_at: Option<DateTime>) -> Timing {
+        if status != "running" {
+            return Timing::default();
+        }
+        let elapsed_s = started_at.map(|at| seconds_between(at, fecha::ahora()));
+        let past = self.0.get(&id).map(Vec::as_slice).unwrap_or_default();
+        let (Some(elapsed), Some(longest)) = (elapsed_s, past.last()) else {
+            return Timing {
+                elapsed_s,
+                remaining_s: None,
+                estimate: Some("none"),
+            };
+        };
+        let median = (past[(past.len() - 1) / 2] + past[past.len() / 2]) / 2;
+        let estimate = if elapsed < median {
+            "ok"
+        } else if past.len() >= 3 && elapsed > *longest {
+            "slow"
+        } else {
+            "past"
+        };
+
+        Timing {
+            elapsed_s,
+            remaining_s: (estimate == "ok").then(|| median - elapsed),
+            estimate: Some(estimate),
+        }
+    }
+}
+
+/// Quién la adelantó, para mostrar: la que se devolvió a la cola es una más.
+pub fn advanced_by(saved: Option<&str>) -> Option<&str> {
+    saved.filter(|by| *by != "returned")
 }
 
 /// En cada latido de una prueba en marcha: `true` si es la elegida para cortar. Con la PC casi sin RAM

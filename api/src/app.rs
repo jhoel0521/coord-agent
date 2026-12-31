@@ -3,6 +3,7 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{HandleCors, LimitBody, LimitUploads};
 
 use crate::coord::notifier::PushGateway;
+use crate::coord::presencia::Presencia;
 use crate::http::middleware::clean_agent_text::clean_agent_text;
 use crate::http::middleware::errors;
 use crate::http::middleware::limit::Intentos;
@@ -39,6 +40,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_services(|app| {
             app.instance(Intentos::default());
             app.instance(PushGateway::default());
+            app.instance(Presencia::default());
         })
         .with_errors(|handler, _| {
             handler.respond(errors::render);

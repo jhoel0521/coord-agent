@@ -1,4 +1,4 @@
-# Producción: no compila. Descarga el programa que publicó el flujo «servidor» (etiqueta `api-v*`).
+# Producción: no compila. Descarga el programa que publicó el flujo «servidor» que se lanza a mano (etiqueta `api-v*`).
 # Para construir desde el código, `Dockerfile.local`; la etapa final es la misma en los dos.
 FROM debian:trixie-slim AS base
 RUN apt-get update \

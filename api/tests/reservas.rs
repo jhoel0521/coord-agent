@@ -191,8 +191,9 @@ async fn los_datos_que_fallan_salen_en_el_orden_de_php(app: Application) -> lara
     Ok(())
 }
 
+/// Los `coord` anteriores no mandan `command_key`: entre ellos sigue habiendo una sola pesada.
 #[laravel::test]
-async fn una_pesada_por_pc_y_la_siguiente_empieza_al_terminar(app: Application) -> laravel::Result<()> {
+async fn sin_command_key_una_pesada_por_pc_y_la_siguiente_empieza_al_terminar(app: Application) -> laravel::Result<()> {
     equipo(&app, "1").await?;
     equipo(&app, "2").await?;
     let primera = id(&pedir_en(&app, "1", 4096, 1, "e2e", json!({})).await);
@@ -211,7 +212,7 @@ async fn una_pesada_por_pc_y_la_siguiente_empieza_al_terminar(app: Application) 
     )
     .await
     .assert_ok()
-    .assert_exact_json(json!({ "ok": true }));
+    .assert_exact_json(json!({ "ok": true, "suggested_mb": null }));
 
     assert_eq!(estado(segunda).await?, "running");
     let lease = reserva(primera).await?;
@@ -578,7 +579,7 @@ async fn una_cortada_deja_una_tarjeta_importante_y_un_aviso(app: Application) ->
     terminar(&app, lease_id, "killed")
         .await
         .assert_ok()
-        .assert_exact_json(json!({ "ok": true }));
+        .assert_exact_json(json!({ "ok": true, "suggested_mb": null }));
     terminar_en(&app, "1", lease_id, json!({ "outcome": "finished", "exit_code": 0 }))
         .await
         .assert_ok();
@@ -771,6 +772,7 @@ fn sobre_php() -> Application {
 
 #[laravel::test(app = sobre_php)]
 async fn las_fechas_de_php_y_las_nuevas_vencen_igual(app: Application) -> laravel::Result<()> {
+    app.command("migrate --force").await.assert_successful();
     app.travel_to("2026-12-23T12:00:00.5Z".parse::<Timestamp>().expect("fecha"));
     let station = Station::query().first().await?.expect("el puesto");
     for (label, vence, termino) in [
@@ -817,8 +819,19 @@ fn archivo_de_carrera() -> String {
     format!("storage/app/carrera-{}.sqlite", std::process::id())
 }
 
+fn archivo_de_cupo() -> String {
+    format!("storage/app/cupo-{}.sqlite", std::process::id())
+}
+
 fn en_archivo() -> Application {
-    let archivo = archivo_de_carrera();
+    limpio(archivo_de_carrera())
+}
+
+fn en_otro_archivo() -> Application {
+    limpio(archivo_de_cupo())
+}
+
+fn limpio(archivo: String) -> Application {
     for resto in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}/{archivo}{resto}", env!("CARGO_MANIFEST_DIR")));
     }
@@ -827,9 +840,9 @@ fn en_archivo() -> Application {
 }
 
 /// Veinte pedidos a la vez sobre un archivo, repartidos entre dos aplicaciones como entre dos
-/// procesos: con lugar para uno, queda una sola en marcha y nadie recibe un error.
+/// procesos: sin `command_key` queda una sola pesada en marcha y nadie recibe un error.
 #[laravel::test(app = en_archivo)]
-async fn veinte_a_la_vez_dejan_una_sola_en_marcha(app: Application) -> laravel::Result<()> {
+async fn veinte_a_la_vez_sin_command_key_dejan_una_sola_en_marcha(app: Application) -> laravel::Result<()> {
     app.command("migrate --force").await.assert_successful();
     equipo(&app, "1").await?;
     let otra = en(&archivo_de_carrera());
@@ -1095,6 +1108,513 @@ async fn al_ordenar_las_consultas_no_crecen_con_las_pcs(app: Application) -> lar
     llenar("2").await?;
     llenar("3").await?;
     assert_eq!(medir().await?, con_una);
+
+    Ok(())
+}
+
+/// La huella de un comando de mentira.
+fn clave(numero: i64) -> String {
+    format!("{numero:064x}")
+}
+
+/// Un pedido de `coord` nuevo, con la huella del comando.
+fn nueva(seccion: &str, ram: i64, cpu: i64, numero: i64, host: Value) -> Value {
+    json!({ "who": who(seccion), "label": seccion, "ram_mb": ram, "cpu": cpu, "command_key": clave(numero),
+        "host": muestra(host) })
+}
+
+async fn pedir_nueva(app: &Application, body: Value) -> TestResponse {
+    agente(app, "leases", "1", body).await
+}
+
+#[laravel::test]
+async fn corren_a_la_vez_todas_las_que_caben(app: Application) -> laravel::Result<()> {
+    equipo(&app, "1").await?;
+    // 23 GB libres menos el margen de 3: quedan 20 para reservar.
+    let libre = json!({ "ram_total_mb": 65536, "ram_free_mb": 23552 });
+    let mut ids = Vec::new();
+    for numero in 0..7 {
+        ids.push(id(
+            &pedir_nueva(&app, nueva("api", 3072, 1, numero, libre.clone())).await
+        ));
+    }
+    let en_marcha = async || Lease::query().filter(Lease::status.eq("running")).count().await;
+    let late = async || {
+        for id in &ids {
+            latir_en(&app, "1", *id, 0, libre.clone()).await.assert_ok();
+        }
+    };
+    assert_eq!(en_marcha().await?, 1);
+    assert_eq!(
+        reserva(ids[1]).await?.reason.as_deref(),
+        Some("Dejando arrancar a otra prueba grande")
+    );
+
+    app.travel(9.seconds());
+    late().await;
+    assert_eq!(en_marcha().await?, 1);
+    app.travel(1.seconds());
+    late().await;
+    assert_eq!(en_marcha().await?, 2);
+    for esperadas in [3, 4, 5, 6, 6] {
+        app.travel(10.seconds());
+        late().await;
+        assert_eq!(en_marcha().await?, esperadas);
+    }
+    assert_eq!(
+        reserva(ids[6]).await?.reason.as_deref(),
+        Some("Falta RAM: pide 3,0 GB y hay 2,0 GB para reservar")
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn con_la_cpu_al_95_entra_una_chica_y_no_una_pesada(app: Application) -> laravel::Result<()> {
+    equipo(&app, "1").await?;
+    let llena = json!({ "cpu_pct": 95 });
+    pedir_nueva(&app, nueva("api", 4096, 1, 1, llena.clone()))
+        .await
+        .assert_json(json!({ "status": "queued", "reason": "La CPU está al 95 %" }));
+    pedir_nueva(&app, nueva("api", 500, 1, 2, llena))
+        .await
+        .assert_json(json!({ "status": "running" }));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn una_anterior_y_una_nueva_pesadas_corren_a_la_vez(app: Application) -> laravel::Result<()> {
+    equipo(&app, "1").await?;
+    pedir(&app, 4096).await.assert_json(json!({ "status": "running" }));
+    let otra = id(&pedir_nueva(&app, nueva("api", 4096, 1, 1, json!({}))).await);
+    app.travel(10.seconds());
+    latir(&app, otra).await.assert_json(json!({ "status": "running" }));
+    // Dos anteriores, no, aunque pasen los 10 segundos.
+    Lease::query().filter(Lease::id.eq(otra)).delete().await?;
+    let vieja = id(&pedir(&app, 4096).await);
+    app.travel(10.seconds());
+    latir(&app, vieja)
+        .await
+        .assert_json(json!({ "status": "queued", "reason": "Hay otra prueba pesada en marcha: pruebas" }));
+
+    Ok(())
+}
+
+/// 14000 MB libres menos el margen dejan 10928: caben cinco de 2 GB, nunca seis.
+#[laravel::test(app = en_otro_archivo)]
+async fn veinte_a_la_vez_dejan_en_marcha_las_que_caben(app: Application) -> laravel::Result<()> {
+    app.command("migrate --force").await.assert_successful();
+    equipo(&app, "1").await?;
+    let otra = en(&archivo_de_cupo());
+    otra.freeze_second();
+
+    for ronda in 1..=20 {
+        let mut pedidos = tokio::task::JoinSet::new();
+        for i in 0..20 {
+            let quien = if i % 2 == 0 { &app } else { &otra };
+            pedidos.spawn(agente(quien, "leases", "1", nueva("api", 2048, 1, i, json!({}))).into_future());
+        }
+        let mut lugares = Vec::new();
+        for respuesta in pedidos.join_all().await {
+            lugares.extend(respuesta.assert_created().json()["position"].as_i64());
+        }
+        lugares.sort_unstable();
+        assert_eq!(lugares, (1..=15).collect::<Vec<i64>>(), "ronda {ronda}");
+        assert_eq!(
+            Lease::query().filter(Lease::status.eq("running")).count().await?,
+            5,
+            "ronda {ronda}"
+        );
+        Lease::query().delete().await?;
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn la_huella_y_el_adelanto_se_validan(app: Application) -> laravel::Result<()> {
+    equipo(&app, "1").await?;
+    for (campo, malo) in [
+        ("command_key", json!("a".repeat(63))),
+        ("command_key", json!("g".repeat(64))),
+        ("command_key", json!(7)),
+        ("next", json!("quizás")),
+        ("next", json!(2)),
+    ] {
+        let mut body = nueva("api", 100, 1, 1, json!({}));
+        body[campo] = malo;
+        pedir_nueva(&app, body)
+            .await
+            .assert_status(422)
+            .assert_exact_json(json!({ "message": format!("Revise estos datos y vuelva a intentar: {campo}.") }));
+    }
+    assert_eq!(Lease::query().count().await?, 0);
+
+    Ok(())
+}
+
+/// Corre una prueba con esa huella, que tarda `segundos`, y devuelve la sugerencia.
+async fn corrida(app: &Application, numero: i64, pico: Option<i64>, segundos: i64, fin: Value) -> Value {
+    let lease_id = id(pedir_nueva(app, nueva("api", 1000, 1, numero, json!({})))
+        .await
+        .assert_json(json!({ "status": "running" })));
+    app.travel(segundos.seconds());
+    let mut body = fin;
+    body["peak_mb"] = json!(pico);
+
+    terminar_en(app, "1", lease_id, body).await.assert_ok().json()["suggested_mb"].clone()
+}
+
+fn bien() -> Value {
+    json!({ "outcome": "finished", "exit_code": 0 })
+}
+
+async fn historia() -> laravel::Result<Vec<i64>> {
+    db::table("test_stats").order_by("id").pluck::<i64>("peak_mb").await
+}
+
+#[laravel::test]
+async fn solo_guarda_las_que_terminan_bien_y_con_medida(app: Application) -> laravel::Result<()> {
+    equipo(&app, "1").await?;
+    for (pico, fin) in [
+        (Some(4000), json!({ "outcome": "finished", "exit_code": 1 })),
+        (Some(4000), json!({ "outcome": "finished" })),
+        (Some(4000), json!({ "outcome": "killed", "exit_code": 0 })),
+        (Some(4000), json!({ "outcome": "cancelled", "exit_code": 0 })),
+        (None, bien()),
+        (Some(0), bien()),
+    ] {
+        assert_eq!(corrida(&app, 1, pico, 2, fin).await, Value::Null);
+    }
+    // Una versión anterior no manda la huella.
+    let vieja = id(&pedir(&app, 100).await);
+    terminar_en(
+        &app,
+        "1",
+        vieja,
+        json!({ "outcome": "finished", "exit_code": 0, "peak_mb": 500 }),
+    )
+    .await
+    .assert_exact_json(json!({ "ok": true, "suggested_mb": null }));
+    assert_eq!(historia().await?, Vec::<i64>::new());
+
+    // 2 GB más 50 % son 3.
+    assert_eq!(corrida(&app, 1, Some(2048), 60, bien()).await, 3072);
+    assert_eq!(historia().await?, [2048]);
+    let segundos = db::table("test_stats").pluck::<i64>("seconds").await?;
+    assert_eq!(segundos, [60]);
+    // Una que falla no la cambia; manda el mayor pico y se redondea a medio giga hacia arriba.
+    let falla = json!({ "outcome": "finished", "exit_code": 1 });
+    assert_eq!(corrida(&app, 1, Some(9000), 2, falla).await, 3072);
+    assert_eq!(corrida(&app, 1, Some(1000), 60, bien()).await, 3072);
+    assert_eq!(corrida(&app, 1, Some(2049), 60, bien()).await, 3584);
+    // Otro comando no la hereda.
+    assert_eq!(corrida(&app, 2, Some(100), 60, bien()).await, 512);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn la_sugerencia_no_pasa_lo_que_la_pc_puede_dar(app: Application) -> laravel::Result<()> {
+    equipo(&app, "1").await?;
+    // 9 GB usados en una PC de 16 con 3 de margen.
+    assert_eq!(corrida(&app, 1, Some(9216), 60, bien()).await, 13312);
+
+    // Repetir el final no guarda otra corrida y contesta lo mismo.
+    let ultima = Lease::query()
+        .order_by(Lease::id.desc())
+        .first()
+        .await?
+        .expect("la reserva");
+    terminar_en(&app, "1", ultima.id, bien())
+        .await
+        .assert_exact_json(json!({ "ok": true, "suggested_mb": 13312 }));
+    assert_eq!(historia().await?, [9216]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn quedan_las_10_ultimas_y_se_borran_a_los_30_dias(app: Application) -> laravel::Result<()> {
+    equipo(&app, "1").await?;
+    corrida(&app, 2, Some(700), 1, bien()).await;
+    for pico in 1..=12 {
+        corrida(&app, 1, Some(pico), 1, bien()).await;
+    }
+    assert_eq!(historia().await?, [vec![700], (3..=12).collect()].concat());
+
+    app.travel(29.days());
+    corrida(&app, 1, Some(50), 1, bien()).await;
+    Lease::query().delete().await?;
+    leases::sweep().await?;
+    assert_eq!(historia().await?.len(), 11);
+    // Sin ninguna reserva, lo único viejo es la historia.
+    app.travel(25.hours());
+    cualquier_pedido(&app).await;
+    assert_eq!(historia().await?, [50]);
+
+    Ok(())
+}
+
+/// El agente adelanta una prueba del puesto `seccion`.
+async fn adelantar(app: &Application, id: i64, seccion: &str) -> TestResponse {
+    agente(app, &format!("leases/{id}/next"), "1", json!({ "who": who(seccion) })).await
+}
+
+async fn adelanta_persona(app: &Application, id: i64) -> laravel::Result<TestResponse> {
+    Ok(app
+        .post(format!("/api/ui/leases/{id}/next"))
+        .with_session(sesion().await?)
+        .await)
+}
+
+async fn devolver(app: &Application, id: i64) -> laravel::Result<TestResponse> {
+    Ok(app
+        .delete(format!("/api/ui/leases/{id}/next"))
+        .with_session(sesion().await?)
+        .await)
+}
+
+async fn quien_adelanto(id: i64) -> laravel::Result<Option<String>> {
+    Ok(reserva(id).await?.advanced_by)
+}
+
+#[laravel::test]
+async fn la_adelantada_es_la_siguiente(app: Application) -> laravel::Result<()> {
+    let corre = ocupada(&app, "1").await?;
+    ordenar(&app, json!(["uno"])).await?;
+    let uno = pide(&app, "1", "uno").await;
+    let dos = pide(&app, "1", "dos").await;
+    let tres = pide(&app, "1", "tres").await;
+    let otra_tres = pide(&app, "1", "tres").await;
+    // También pasa delante de quien lleva más de 60 minutos.
+    espera_desde(dos, 3700).await?;
+
+    adelantar(&app, otra_tres, "tres")
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "position": 1, "status": "queued" }));
+    // En el mismo segundo empatan y va primero la de id más bajo.
+    adelanta_persona(&app, tres).await?.assert_ok();
+    let lugares = async || -> laravel::Result<Vec<Option<i64>>> {
+        Ok(vec![
+            lugar(tres).await?,
+            lugar(otra_tres).await?,
+            lugar(dos).await?,
+            lugar(uno).await?,
+        ])
+    };
+    assert_eq!(lugares().await?, [Some(1), Some(2), Some(3), Some(4)]);
+    assert_eq!(quien_adelanto(tres).await?.as_deref(), Some("person"));
+    assert_eq!(quien_adelanto(otra_tres).await?.as_deref(), Some("agent"));
+
+    // Repetirlo no cambia ni la fecha ni quién fue.
+    let antes = reserva(tres).await?.advanced_at;
+    app.travel(5.seconds());
+    adelantar(&app, tres, "tres").await.assert_ok();
+    let despues = reserva(tres).await?;
+    assert_eq!(
+        (despues.advanced_at, despues.advanced_by.as_deref()),
+        (antes, Some("person"))
+    );
+    assert_eq!(lugares().await?, [Some(1), Some(2), Some(3), Some(4)]);
+
+    // Las que corren siguen; la siguiente del proyecto hace la cola normal.
+    assert_eq!(estado(corre).await?, "running");
+    terminar(&app, corre, "finished").await.assert_ok();
+    assert_eq!(estado(tres).await?, "running");
+    let nueva = pide(&app, "1", "tres").await;
+    assert_eq!((lugar(nueva).await?, quien_adelanto(nueva).await?), (Some(4), None));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn adelantar_reparte_de_nuevo(app: Application) -> laravel::Result<()> {
+    ocupada(&app, "1").await?;
+    let grande = pide(&app, "1", "uno").await;
+    let mut chica = nueva("dos", 3000, 1, 1, json!({}));
+    let espera = id(&pedir_nueva(&app, chica.clone()).await);
+    assert_eq!(lugar(espera).await?, Some(2));
+
+    // Cabía, pero le quitaba RAM a la grande.
+    adelantar(&app, espera, "dos")
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "position": null, "status": "running" }));
+    assert_eq!(lugar(grande).await?, Some(1));
+
+    // Se puede pedir ya adelantada; esta no cabe.
+    chica["ram_mb"] = json!(4000);
+    chica["next"] = json!(true);
+    pedir_nueva(&app, chica)
+        .await
+        .assert_created()
+        .assert_json(json!({ "status": "queued", "position": 1 }));
+    assert_eq!(lugar(grande).await?, Some(2));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn solo_la_persona_deshace(app: Application) -> laravel::Result<()> {
+    ocupada(&app, "1").await?;
+    let uno = pide(&app, "1", "uno").await;
+    let dos = pide(&app, "1", "dos").await;
+
+    // Deshacer una que nadie adelantó no cambia nada: el agente todavía puede.
+    devolver(&app, dos).await?.assert_ok();
+    assert_eq!(quien_adelanto(dos).await?, None);
+    adelantar(&app, dos, "dos").await.assert_json(json!({ "position": 1 }));
+    app.delete(format!("/api/ui/leases/{dos}/next"))
+        .token("1")
+        .await
+        .assert_status(403);
+
+    devolver(&app, dos)
+        .await?
+        .assert_ok()
+        .assert_exact_json(json!({ "position": 2, "status": "queued" }));
+    assert_eq!(lugar(uno).await?, Some(1));
+    adelantar(&app, dos, "dos")
+        .await
+        .assert_status(409)
+        .assert_exact_json(json!({ "message": "La persona devolvió esa prueba a la cola." }));
+    assert_eq!(lugar(dos).await?, Some(2));
+    adelanta_persona(&app, dos)
+        .await?
+        .assert_ok()
+        .assert_exact_json(json!({ "position": 1, "status": "queued" }));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn que_no_se_puede_adelantar(app: Application) -> laravel::Result<()> {
+    let corre = ocupada(&app, "1").await?;
+    ocupada(&app, "2").await?;
+    let ajena = pide(&app, "2", "uno").await;
+    let uno = pide(&app, "1", "uno").await;
+
+    for (id, estado, mensaje) in [
+        (999, 404, "Esa prueba no existe en esta PC."),
+        (ajena, 404, "Esa prueba no existe en esta PC."),
+        (uno, 403, "Esa prueba es de otro agente."),
+        (corre, 409, "Esa prueba ya no está esperando."),
+    ] {
+        adelantar(&app, id, "api")
+            .await
+            .assert_status(estado)
+            .assert_exact_json(json!({ "message": mensaje }));
+    }
+    assert_eq!(quien_adelanto(uno).await?, None);
+    for respuesta in [adelanta_persona(&app, corre).await?, devolver(&app, corre).await?] {
+        respuesta
+            .assert_status(409)
+            .assert_exact_json(json!({ "message": "Esa prueba ya no está esperando." }));
+    }
+    adelanta_persona(&app, 999).await?.assert_not_found();
+    devolver(&app, 999).await?.assert_not_found();
+    // Un id que no es número: la ruta no existe, y se dice antes de pedir credencial.
+    app.post("/api/v1/leases/x/next")
+        .json(json!({}))
+        .await
+        .assert_not_found();
+    app.post("/api/ui/leases/x/next").await.assert_not_found();
+
+    Ok(())
+}
+
+/// Las reservas de `status` y del tablero, en ese orden.
+async fn vistas(app: &Application, id: i64) -> laravel::Result<[Value; 2]> {
+    let status = app.get("/api/v1/status").token("1").await.assert_ok().json();
+    let tablero = app
+        .get("/api/ui/board")
+        .with_session(sesion().await?)
+        .await
+        .assert_ok()
+        .json();
+
+    Ok([status, tablero].map(|vista| {
+        let filas = vista["leases"].as_array().expect("las reservas");
+        let fila = filas.iter().find(|x| x["id"] == id).expect("la reserva");
+        json!([
+            fila["elapsed_s"],
+            fila["remaining_s"],
+            fila["estimate"],
+            fila["advanced_by"]
+        ])
+    }))
+}
+
+#[laravel::test]
+async fn cuanto_le_falta_a_cada_una(app: Application) -> laravel::Result<()> {
+    equipo(&app, "1").await?;
+    let sin = id(&pedir_nueva(&app, nueva("api", 100, 1, 9, json!({}))).await);
+    let vieja = id(&pedir(&app, 100).await);
+    app.travel(5.seconds());
+    for id in [sin, vieja] {
+        for vista in vistas(&app, id).await? {
+            assert_eq!(vista, json!([5, null, "none", null]));
+        }
+    }
+    Lease::query().delete().await?;
+
+    // Con dos corridas nunca es más lenta de lo normal.
+    for segundos in [60, 100] {
+        corrida(&app, 1, Some(100), segundos, bien()).await;
+    }
+    let corre = id(&pedir_nueva(&app, nueva("api", 100, 1, 1, json!({}))).await);
+    let ve = async |esperado: Value| -> laravel::Result<()> {
+        latir(&app, corre).await.assert_ok();
+        for vista in vistas(&app, corre).await? {
+            assert_eq!(vista, esperado);
+        }
+        Ok(())
+    };
+    app.travel(20.seconds());
+    ve(json!([20, 60, "ok", null])).await?;
+    app.travel(60.seconds());
+    ve(json!([80, null, "past", null])).await?;
+    app.travel(60.seconds());
+    ve(json!([140, null, "past", null])).await?;
+    corrida(&app, 1, Some(100), 0, bien()).await;
+    ve(json!([140, null, "slow", null])).await?;
+
+    // La que espera trae quién la adelantó, sin tiempos.
+    let espera = id(&pedir_nueva(&app, nueva("api", 9000, 1, 1, json!({ "ram_free_mb": 5000 }))).await);
+    adelantar(&app, espera, "api").await.assert_ok();
+    for vista in vistas(&app, espera).await? {
+        assert_eq!(vista, json!([null, null, null, "agent"]));
+    }
+    devolver(&app, espera).await?.assert_ok();
+    for vista in vistas(&app, espera).await? {
+        assert_eq!(vista, json!([null, null, null, null]));
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn la_historia_se_lee_con_una_sola_consulta(app: Application) -> laravel::Result<()> {
+    equipo(&app, "1").await?;
+    let consultas = Arc::new(Mutex::new(0));
+    let anota = consultas.clone();
+    db::listen(move |consulta| {
+        if consulta.sql.contains("test_stats") {
+            *anota.lock().expect("el candado") += 1;
+        }
+    });
+    for numero in 1..=4 {
+        pedir_nueva(&app, nueva("api", 100, 1, numero, json!({})))
+            .await
+            .assert_json(json!({ "status": "running" }));
+    }
+    let antes = *consultas.lock().expect("el candado");
+    app.get("/api/v1/status").token("1").await.assert_ok();
+    // Una es de la limpieza, que mira si hay historia vieja.
+    assert_eq!(*consultas.lock().expect("el candado") - antes, 2);
 
     Ok(())
 }

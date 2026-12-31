@@ -1,12 +1,16 @@
 //! Preguntas de un agente.
 use axum::Extension;
+use laravel::container::Inject;
 use laravel::db;
 use laravel::model::update;
 use laravel::prelude::{IntoResponse, Json, Request, Response, StatusCode};
 use laravel::routing::Params;
+use laravel::validation::Sometimes;
 use serde_json::json;
 
 use crate::coord::aviso::aviso;
+use crate::coord::presencia::Presencia;
+use crate::coord::reglas::PhpBool;
 use crate::coord::stations::{self, DecisionInput, Who};
 use crate::coord::{fecha, notifier};
 use crate::http::handlers::agent::report;
@@ -18,6 +22,15 @@ use crate::models::Decision;
 #[validate(anyone)]
 pub struct ConQuien {
     pub who: Who,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+struct Consulta {
+    who: Who,
+    /// Solo lo manda `coord wait`.
+    #[validate(PhpBool)]
+    listening: Sometimes<bool>,
 }
 
 #[laravel::input]
@@ -50,12 +63,27 @@ pub async fn store(Extension(agent): Extension<Agent>, mut request: Request) -> 
         .into_response())
 }
 
-pub async fn answers(Extension(agent): Extension<Agent>, mut request: Request) -> laravel::Result<Response> {
+pub async fn answers(
+    Extension(agent): Extension<Agent>,
+    presencia: Inject<Presencia>,
+    mut request: Request,
+) -> laravel::Result<Response> {
     request.transform_input(stations::complete_who);
-    let ConQuien { who }: ConQuien = request.validate().await?;
-    let station = stations::resolve(&agent.credential, &who).await?;
+    let Consulta { who, listening } = request.validate().await?;
+    let station = if matches!(listening, Sometimes::Present(true)) {
+        // Llega cada 5 s: no escribe en la base.
+        let station = stations::find(&agent.credential, &who).await?;
+        presencia.stations.mark(station.id);
+        station
+    } else {
+        stations::resolve(&agent.credential, &who).await?
+    };
+    let body = json!({
+        "answers": stations::answers(&station).await?,
+        "pending": stations::pending(&station).await?,
+    });
 
-    Ok(Json(json!({ "answers": stations::answers(&station).await? })).into_response())
+    Ok(Json(body).into_response())
 }
 
 pub async fn applied(

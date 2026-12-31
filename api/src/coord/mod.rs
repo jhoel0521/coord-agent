@@ -4,6 +4,7 @@ pub mod clock;
 pub mod fecha;
 pub mod leases;
 pub mod notifier;
+pub mod presencia;
 pub mod push;
 pub mod reglas;
 pub mod settings;

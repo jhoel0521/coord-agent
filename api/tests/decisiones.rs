@@ -572,3 +572,80 @@ async fn una_opcion_queda_en_un_solo_renglon(app: Application) -> laravel::Resul
 
     Ok(())
 }
+
+async fn escuchar(app: &Application, who: Value, listening: Value) -> laravel::testing::TestResponse {
+    agente(app, "answers", "tok", json!({ "who": who, "listening": listening })).await
+}
+
+#[laravel::test]
+async fn cuantas_siguen_sin_aplicar(app: Application) -> laravel::Result<()> {
+    preparar().await?;
+    agente(&app, "answers", "tok", json!({ "who": quien(WHO, "s1") }))
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "answers": [], "pending": 0 }));
+
+    let mut ids = Vec::new();
+    for key in ["sin-responder", "respondida", "aplicada", "cerrada"] {
+        ids.push(preguntar(&app, json!({ "key": key, "question": key })).await?);
+    }
+    responder(&app, ids[1], "A").await?;
+    responder(&app, ids[2], "A").await?;
+    let contestadas = respuestas(&app, quien(WHO, "s1")).await;
+    for (id, visto) in [(ids[2], contestadas[1]["answered_at"].clone()), (ids[3], Value::Null)] {
+        agente(
+            &app,
+            &format!("decisions/{id}/applied"),
+            "tok",
+            json!({ "who": quien(WHO, "s1"), "result": "x", "answered_at": visto }),
+        )
+        .await
+        .assert_ok();
+    }
+
+    // Escuchar no cambia lo que se recibe.
+    let callado = agente(&app, "answers", "tok", json!({ "who": quien(WHO, "s1") }))
+        .await
+        .assert_ok()
+        .json();
+    let escucha = escuchar(&app, quien(WHO, "s1"), json!(true)).await.assert_ok().json();
+    assert_eq!(callado, escucha);
+    assert_eq!(callado["pending"], 2);
+    assert_eq!(callado["answers"].as_array().map(Vec::len), Some(1));
+    assert_eq!(callado["answers"][0]["id"], ids[1]);
+
+    // Otro puesto no recibe nada, y con la sesión de otro no se escucha.
+    escuchar(&app, quien(OTRO, "s2"), json!(true))
+        .await
+        .assert_exact_json(json!({ "answers": [], "pending": 0 }));
+    escuchar(&app, quien(WHO, "s2"), json!(true)).await.assert_status(409);
+    escuchar(&app, quien("no-hay", "s1"), json!(true))
+        .await
+        .assert_status(404);
+    escuchar(&app, quien(WHO, "s1"), json!("quizás"))
+        .await
+        .assert_status(422);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn escuchar_no_toca_seen_at(app: Application) -> laravel::Result<()> {
+    preparar().await?;
+    app.freeze_second();
+    let visto = async || -> laravel::Result<_> {
+        let station = Station::query().filter(Station::section.eq(WHO)).first().await?;
+        Ok(station.expect("el puesto").seen_at)
+    };
+    respuestas(&app, quien(WHO, "s1")).await;
+    let antes = visto().await?;
+    assert_eq!(antes, Some(fecha::ahora()));
+
+    app.travel(10.minutes());
+    escuchar(&app, quien(WHO, "s1"), json!(true)).await.assert_ok();
+    assert_eq!(visto().await?, antes);
+    respuestas(&app, quien(WHO, "s1")).await;
+    assert_eq!(visto().await?, Some(fecha::ahora()));
+
+    Ok(())
+}

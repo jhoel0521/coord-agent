@@ -49,15 +49,21 @@ pub async fn pc(token: &str) -> laravel::Result<Host> {
         name: format!("PC-{token}")
     })
     .await?;
-    let token_hash: String = Sha256::digest(token).iter().map(|byte| format!("{byte:02x}")).collect();
-    create!(Credential {
-        host_id: host.id,
-        tool: "claude-code",
-        token_hash
-    })
-    .await?;
+    credencial(host.id, "claude-code", token).await?;
 
     Ok(host)
+}
+
+/// Conecta otra herramienta a la PC.
+pub async fn credencial(host_id: i64, tool: &str, token: &str) -> laravel::Result<Credential> {
+    let token_hash: String = Sha256::digest(token).iter().map(|byte| format!("{byte:02x}")).collect();
+
+    create!(Credential {
+        host_id,
+        tool,
+        token_hash
+    })
+    .await
 }
 
 /// Un puesto ya creado, con la sesión `s1` de `who`.

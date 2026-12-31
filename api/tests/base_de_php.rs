@@ -98,7 +98,7 @@ async fn filas(tablas: &[(String, Vec<String>)]) -> laravel::Result<Vec<String>>
 }
 
 #[laravel::test(app = sobre_php)]
-async fn la_migracion_nueva_solo_agrega_la_columna(app: Application) -> laravel::Result<()> {
+async fn las_migraciones_nuevas_solo_agregan(app: Application) -> laravel::Result<()> {
     let antes = esquema().await?;
     let tablas = columnas().await?;
     let datos = filas(&tablas).await?;
@@ -114,13 +114,22 @@ async fn la_migracion_nueva_solo_agrega_la_columna(app: Application) -> laravel:
     assert_eq!(filas(&tablas).await?, datos);
     let despues = esquema().await?;
     let nuevas: Vec<&String> = despues.iter().filter(|l| !antes.contains(l)).collect();
-    assert_eq!(nuevas.len(), 2, "{nuevas:#?}");
-    assert!(nuevas[0].starts_with("table decisions "), "{nuevas:#?}");
-    assert!(
-        nuevas[1].starts_with("2026_12_24_000000_add_multiple_to_decisions_table "),
-        "{nuevas:#?}"
-    );
-    assert_eq!(despues.len(), antes.len() + 1);
+    let esperadas = [
+        "table decisions ",
+        "table hosts ",
+        "table leases ",
+        "table test_stats ",
+        "index test_stats_host_id_project_command_key_id_index ",
+        "2026_12_24_000000_add_multiple_to_decisions_table ",
+        "2026_12_31_000000_add_monitor_to_hosts_table ",
+        "2026_12_31_000001_create_test_stats_table ",
+    ];
+    assert_eq!(nuevas.len(), esperadas.len(), "{nuevas:#?}");
+    for (nueva, esperada) in nuevas.iter().zip(esperadas) {
+        assert!(nueva.starts_with(esperada), "{nuevas:#?}");
+    }
+    // Tres migraciones, una tabla y su índice; las otras tres tablas ya estaban.
+    assert_eq!(despues.len(), antes.len() + 5);
     let total = db::table("decisions").count().await?;
     assert_eq!(
         db::table("decisions")
@@ -193,6 +202,7 @@ async fn todas_las_filas_se_leen(app: Application) -> laravel::Result<()> {
 /// Las filas son del mismo día, a minutos de «ahora»: con `T` en lugar de espacio fallaría aquí.
 #[laravel::test(app = sobre_php)]
 async fn filtrar_por_fecha_acierta_con_filas_de_php_y_de_rust(app: Application) -> laravel::Result<()> {
+    migrar(&app).await;
     a_las(&app, "2026-12-23T12:00:00.5Z");
     let station = Station::query().first().await?.expect("el puesto");
     for (label, hora) in [
@@ -321,7 +331,8 @@ async fn se_puede_escribir_sin_mover_updated_at(app: Application) -> laravel::Re
 }
 
 #[laravel::test(app = sobre_php)]
-async fn borrar_una_pc_borra_en_cascada(_app: Application) -> laravel::Result<()> {
+async fn borrar_una_pc_borra_en_cascada(app: Application) -> laravel::Result<()> {
+    migrar(&app).await;
     let llaves = db::table("pragma_foreign_keys").value::<i64>("foreign_keys").await?;
     assert_eq!(llaves, Some(1));
 

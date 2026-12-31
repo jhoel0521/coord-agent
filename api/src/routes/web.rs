@@ -22,10 +22,13 @@ pub fn routes(route: &mut Router) {
 
             route.put("/settings", settings::update);
             route.put("/project-order", settings::project_order);
+            route.get("/hosts/{id}", host::show);
             route.patch("/hosts/{id}", host::update);
             route.delete("/credentials/{id}", host::destroy_credential);
             route.delete("/stations/{id}", host::destroy_station);
             route.delete("/leases/{id}", lease::destroy);
+            route.post("/leases/{id}/next", lease::advance);
+            route.delete("/leases/{id}/next", lease::give_back);
 
             route.post("/push", push::store);
             route.delete("/push", push::destroy);

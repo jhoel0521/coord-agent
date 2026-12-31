@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::coord::aviso::{abortar_si, aviso};
 use crate::coord::reglas::PhpBool;
 use crate::coord::stations::{self, Answer, HostSample, MAX_STATIONS, Schedule, Who};
-use crate::coord::{fecha, solo};
+use crate::coord::{fecha, leases, solo};
 use crate::http::middleware::agent::Agent;
 use crate::models::{Card, Credential, Host, Lease, Station};
 
@@ -180,14 +180,23 @@ async fn take(credential: &Credential, data: &Start) -> laravel::Result<Response
 }
 
 #[derive(Serialize)]
-struct Status {
+struct Status<'a> {
     #[serde(serialize_with = "fecha::ser")]
     now: laravel::time::civil::DateTime,
     #[serde(flatten)]
     schedule: Schedule,
     host: Value,
-    leases: Vec<Value>,
+    leases: Vec<LeaseView<'a>>,
     stations: Vec<Neighbour>,
+}
+
+#[derive(Serialize)]
+struct LeaseView<'a> {
+    #[serde(flatten)]
+    row: Value,
+    #[serde(flatten)]
+    timing: leases::Timing,
+    advanced_by: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -206,7 +215,8 @@ struct Neighbour {
 
 pub async fn status(Extension(agent): Extension<Agent>, _request: Request) -> laravel::Result<Response> {
     let host = agent.host;
-    let leases = Lease::query()
+    let durations = leases::Durations::load(Some(host.id)).await?;
+    let rows = Lease::query()
         .filter(Lease::host_id.eq(host.id))
         .filter(Lease::status.is_in(["queued", "running"]))
         .order_by(Lease::id)
@@ -247,7 +257,14 @@ pub async fn status(Extension(agent): Extension<Agent>, _request: Request) -> la
                 "seen_at",
             ],
         ),
-        leases: leases.iter().map(|lease| solo(lease, &fields)).collect(),
+        leases: rows
+            .iter()
+            .map(|lease| LeaseView {
+                row: solo(lease, &fields),
+                timing: durations.timing(lease.id, &lease.status, lease.started_at),
+                advanced_by: leases::advanced_by(lease.advanced_by.as_deref()),
+            })
+            .collect(),
         stations: neighbours(host.id).await?,
     };
 

@@ -159,7 +159,7 @@ async fn una_seccion_no_puede_falsificar_una_respuesta_de_la_persona(app: Applic
     );
     agente(&app, "answers", "otra", json!({ "who": who("web") }))
         .await
-        .assert_exact_json(json!({ "answers": [] }));
+        .assert_exact_json(json!({ "answers": [], "pending": 0 }));
 
     Ok(())
 }

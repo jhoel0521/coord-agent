@@ -9,13 +9,16 @@ use serde_json::{Map, Value, json};
 
 use crate::coord::aviso::{abortar_si, aviso};
 use crate::coord::reglas::PhpBool;
-use crate::coord::{fecha, settings};
+use crate::coord::{fecha, leases, settings};
 use crate::models::{Card, Credential, Decision, Host, Opcion, Station};
 
 // Topes por PC: sin ellos, una sola puede dejar el tablero sin abrir.
 pub const MAX_STATIONS: u64 = 100;
 pub const MAX_DECISIONS: u64 = 100;
 pub const MAX_DROPPED: usize = 100;
+
+/// La herramienta con la que se conecta el monitor de una PC.
+pub const MONITOR: &str = "monitor";
 
 /// El campo `who` de los pedidos de un agente.
 #[laravel::input]
@@ -133,16 +136,26 @@ pub struct Answer {
     pub answered_at: Option<DateTime>,
 }
 
-/// El puesto de `who` en la PC de la credencial (404 si no existe, 409 si lo ocupa otra sesión);
-/// anota `seen_at`.
+/// El puesto de `who`, como `find`; anota `seen_at`.
 pub async fn resolve(credential: &Credential, who: &Who) -> laravel::Result<Station> {
+    let mut station = find(credential, who).await?;
+    update!(station {
+        seen_at: fecha::ahora()
+    })
+    .await?;
+
+    Ok(station)
+}
+
+/// El puesto de `who` en la PC de la credencial (404 si no existe, 409 si lo ocupa otra sesión).
+pub async fn find(credential: &Credential, who: &Who) -> laravel::Result<Station> {
     let station = Station::query()
         .filter(Station::host_id.eq(credential.host_id))
         .filter(Station::root.eq(&who.root))
         .filter(Station::section.eq(&who.section))
         .first()
         .await?;
-    let Some(mut station) = station else {
+    let Some(station) = station else {
         return Err(aviso(404, "Ese puesto no existe en esta PC. Corra «coord start»."));
     };
     abortar_si(
@@ -150,10 +163,6 @@ pub async fn resolve(credential: &Credential, who: &Who) -> laravel::Result<Stat
         409,
         "Otra sesión ocupa ahora este puesto. Corra «coord start» o elija otra sección.",
     )?;
-    update!(station {
-        seen_at: fecha::ahora()
-    })
-    .await?;
 
     Ok(station)
 }
@@ -196,6 +205,32 @@ pub async fn trim_dropped(host_id: i64) -> laravel::Result<()> {
     }
 
     Ok(())
+}
+
+/// Borra una credencial y lo que dependía de ella. Va dentro de una transacción.
+pub async fn revoke(credential: Credential) -> laravel::Result<()> {
+    let mut host = Host::find_or_fail(credential.host_id).await?;
+    // Los puestos quedan para que otra herramienta los retome; sus reservas, no.
+    let puestos = Station::query()
+        .filter(Station::host_id.eq(host.id))
+        .filter(Station::tool.eq(credential.tool.as_str()))
+        .get()
+        .await?;
+    for puesto in &puestos {
+        leases::release_station(puesto).await?;
+    }
+    if credential.tool == MONITOR {
+        update!(host {
+            tasks: None,
+            tasks_at: None,
+            disk_free_mb: None,
+            disk_busy_pct: None,
+        })
+        .await?;
+    }
+    credential.delete().await?;
+
+    remove_host_if_unused(&host).await
 }
 
 /// Una PC sin credenciales ni puestos sale del tablero.
@@ -246,6 +281,15 @@ pub async fn answers(station: &Station) -> laravel::Result<Vec<Answer>> {
             answered_at: d.answered_at,
         })
         .collect())
+}
+
+/// Cuántas preguntas del puesto siguen sin aplicar, respondidas o no. Una cerrada no cuenta.
+pub async fn pending(station: &Station) -> laravel::Result<u64> {
+    Decision::query()
+        .filter(Decision::station_id.eq(station.id))
+        .filter(Decision::applied_at.is_null())
+        .count()
+        .await
 }
 
 /// Deja una pregunta, dentro de una transacción. El `bool` dice si es nueva (`wasRecentlyCreated`).

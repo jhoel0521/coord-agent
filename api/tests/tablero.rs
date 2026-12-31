@@ -249,7 +249,7 @@ async fn datos_del_tablero(app: Application) -> laravel::Result<()> {
         r#""settings":{"project_order":[]},"#.to_string(),
         format!(r#""stations":[{{"id":{s},"host_id":{h},"project":"demo-app","root":"/demo-app","section":"api","tool":"claude-code","#),
         r#""provider":null,"model":null,"profile":null,"branch":null,"goal":"MVP","status":"working","note":null,"#.to_string(),
-        format!(r#""done":12,"total":30,"reported_at":{fecha},"late":false}}],"#),
+        format!(r#""done":12,"total":30,"reported_at":{fecha},"late":false,"listening":false}}],"#),
         format!(r#""cards":[{{"id":{},"station_id":{s},"col":"doing","important":true,"title":"Título/ñ","summary":null,"#, card.id),
         format!(r#""section":null,"eta":null,"ref":"https://example.com/1","read_at":null,"updated_at":{fecha}}}],"#),
         format!(r#""decisions":[{{"id":{},"station_id":{s},"question":"¿Sí?","context":null,"example":null,"#, decision.id),
@@ -261,7 +261,8 @@ async fn datos_del_tablero(app: Application) -> laravel::Result<()> {
         format!(r#"{{"id":{},"tool":"codex","last_used_at":null}}]}}],"#, dos.id),
         format!(r#""leases":[{{"id":{},"host_id":{h},"station_id":{s},"sub":null,"label":"e2e","ram_mb":100,"cpu":1,"#, lease.id),
         r#""heavy":false,"status":"running","reason":null,"position":null,"used_mb":null,"peak_mb":null,"#.to_string(),
-        r#""exit_code":null,"queued_at":null,"started_at":null,"ended_at":null}]}"#.to_string(),
+        r#""exit_code":null,"queued_at":null,"started_at":null,"ended_at":null,"#.to_string(),
+        r#""elapsed_s":null,"remaining_s":null,"estimate":"none","advanced_by":null}]}"#.to_string(),
     ]
     .concat();
     assert_eq!(response.text(), esperado);
@@ -741,6 +742,43 @@ async fn trae_el_orden_de_proyectos_y_las_preguntas_multiples(app: Application) 
     let tablero = tablero(&app).await?;
     assert_eq!(tablero["settings"], json!({ "project_order": ["demo-app", "otro"] }));
     assert_eq!(filas(&tablero, "decisions")[0]["multiple"], true);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn quien_escucha_se_ve_15_segundos(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let host = pc("tok").await?;
+    puesto(host.id, "api").await?;
+    puesto(host.id, "web").await?;
+    let escuchan = async || -> laravel::Result<Vec<bool>> {
+        // Van por sección: `api` y `web`.
+        let tablero = tablero(&app).await?;
+        Ok(filas(&tablero, "stations")
+            .iter()
+            .map(|s| s["listening"] == true)
+            .collect())
+    };
+    let preguntar = async |extra: Value| {
+        let mut body = json!({ "who": who("api") });
+        if extra != Value::Null {
+            body["listening"] = extra;
+        }
+        agente(&app, "answers", "tok", body).await.assert_ok();
+    };
+
+    // Un `coord answers` común no es escuchar.
+    preguntar(Value::Null).await;
+    preguntar(json!(false)).await;
+    assert_eq!(escuchan().await?, [false, false]);
+
+    preguntar(json!(true)).await;
+    assert_eq!(escuchan().await?, [true, false]);
+    app.travel(14.seconds());
+    assert_eq!(escuchan().await?, [true, false]);
+    app.travel(2.seconds());
+    assert_eq!(escuchan().await?, [false, false]);
 
     Ok(())
 }

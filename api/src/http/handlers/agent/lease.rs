@@ -12,8 +12,9 @@ use crate::config::coord::Coord;
 use crate::coord::aviso::{abortar_si, aviso};
 use crate::coord::stations::{self, Who};
 use crate::coord::{fecha, leases, notifier};
+use crate::http::handlers::agent::decision::ConQuien;
 use crate::http::middleware::agent::Agent;
-use crate::models::{Card, Host, Lease};
+use crate::models::{Card, Host, Lease, Station};
 
 /// En marcha y en cola, por PC: el tablero las muestra todas.
 const MAX_ACTIVE: u64 = 100;
@@ -69,6 +70,16 @@ impl<'a> Revision<'a> {
         })
     }
 
+    /// Como el `boolean` de PHP: `true`, `false`, `1`, `0`, `"1"` y `"0"`.
+    fn booleano(&mut self, path: &'static str) -> Option<bool> {
+        self.campo(path, false, |v| match v {
+            Value::Bool(b) => Some(*b),
+            Value::Number(n) => n.as_u64().filter(|n| *n <= 1).map(|n| n == 1),
+            Value::String(s) if s == "0" || s == "1" => Some(s == "1"),
+            _ => None,
+        })
+    }
+
     fn numero(&mut self, path: &'static str, min: f64, max: f64) -> Option<f64> {
         self.campo(path, false, |v| {
             let n = match v {
@@ -120,6 +131,12 @@ pub async fn store(Extension(agent): Extension<Agent>, request: Request) -> lara
     let label = r.texto("label", true, 120).unwrap_or_default();
     let ram_mb = r.entero("ram_mb", true, 1, MAX_MB).unwrap_or_default();
     let cpu = r.entero("cpu", true, 1, 100_000).unwrap_or_default();
+    let command_key = r.campo("command_key", false, |v| {
+        v.as_str()
+            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .map(str::to_owned)
+    });
+    let next = r.booleano("next") == Some(true);
     let muestra = r.muestra();
     r.fin()?;
 
@@ -168,6 +185,9 @@ pub async fn store(Extension(agent): Extension<Agent>, request: Request) -> lara
             ttl_seconds: ttl,
             expires_at: now + ttl.seconds(),
             queued_at: Some(now),
+            command_key: command_key.clone(),
+            advanced_at: next.then_some(now),
+            advanced_by: next.then(|| "agent".to_owned()),
         })
         .await?;
         leases::advance(&host).await?;
@@ -276,12 +296,13 @@ pub async fn end(
     r.fin()?;
     let outcome = outcome.unwrap_or_default();
 
-    db::transaction(async |_| {
+    let suggested_mb = db::transaction(async |_| {
         let host = Host::find_or_fail(agent.credential.host_id).await?;
         let mut lease = Lease::query().filter(Lease::host_id.eq(host.id)).find_or_fail(id).await?;
+        let project = Station::find_or_fail(lease.station_id).await?.project;
         // Repetirlo, o terminar una ya liberada, no cambia nada. Una vencida sí se cierra.
         if matches!(lease.status.as_str(), "finished" | "killed" | "cancelled") {
-            return Ok(());
+            return leases::suggestion(&host, &lease, &project).await;
         }
 
         let peak = peak_mb.unwrap_or(0).max(lease.peak_mb.unwrap_or(0)).max(lease.used_mb.unwrap_or(0));
@@ -296,6 +317,7 @@ pub async fn end(
             ended_at: Some(fecha::ahora()),
         })
         .await?;
+        leases::remember(&lease, &project).await?;
 
         if killed {
             let key = format!("kill-{}", lease.id);
@@ -326,11 +348,41 @@ pub async fn end(
             notifier::test_killed(&lease).await?;
         }
 
-        leases::advance(&host).await
+        leases::advance(&host).await?;
+
+        leases::suggestion(&host, &lease, &project).await
     })
     .await?;
 
-    Ok(Json(json!({ "ok": true })).into_response())
+    Ok(Json(json!({ "ok": true, "suggested_mb": suggested_mb })).into_response())
+}
+
+/// Adelanta una prueba propia que espera. Que la persona lo haya pedido lo exige la skill.
+pub async fn next(
+    Extension(agent): Extension<Agent>,
+    Params(id): Params<i64>,
+    mut request: Request,
+) -> laravel::Result<Response> {
+    request.transform_input(stations::complete_who);
+    let ConQuien { who }: ConQuien = request.validate().await?;
+
+    let body = db::transaction(async |_| {
+        let station = stations::resolve(&agent.credential, &who).await?;
+        let lease = Lease::query()
+            .filter(Lease::host_id.eq(station.host_id))
+            .filter(Lease::id.eq(id))
+            .first()
+            .await?;
+        let Some(lease) = lease else {
+            return Err(aviso(404, "Esa prueba no existe en esta PC."));
+        };
+        abortar_si(lease.station_id != station.id, 403, "Esa prueba es de otro agente.")?;
+
+        leases::go_next(lease, "agent").await
+    })
+    .await?;
+
+    Ok(Json(body).into_response())
 }
 
 async fn active(host_id: i64) -> laravel::Result<u64> {
