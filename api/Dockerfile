@@ -7,8 +7,8 @@ RUN apt-get update \
 
 FROM base AS descarga
 # Al publicar una versión se cambian estas dos líneas; el flujo muestra la suma.
-ARG COORD_API_VERSION=0.3.0
-ARG COORD_API_SHA256=9f6c3aaff86a5e45099f57add0e77306484ac9283fbfde64fdf6962eb418c78b
+ARG COORD_API_VERSION=0.4.0
+ARG COORD_API_SHA256=1de9415d7438b5331688538121cba07c0ab2b4a72386fb7952ea9332423dca87
 RUN set -eu; \
     [ "$(dpkg --print-architecture)" = amd64 ] || { echo "Solo se publica para x86_64. Use Dockerfile.local." >&2; exit 1; }; \
     curl -fsSL --retry 3 -o /coord-api \
